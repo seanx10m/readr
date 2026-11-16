@@ -1,0 +1,111 @@
+# Readr
+
+A macOS menu-bar app that helps you read any text, in any app.
+
+- **Speak** reads text aloud in a floating karaoke panel that highlights each word as it is spoken.
+- **Pacer** puts a thin underline under the words as you move, like a finger guiding your eyes.
+
+Everything runs on device: Apple's speech voices, and Vision for OCR.
+
+## Speak
+
+| Shortcut | What it does |
+|---|---|
+| `⌘⇧6` | Drag a box over any part of the screen and Readr reads the text inside it. With the pacer's read-along on, an underline follows each spoken word on the real text. |
+| `⌘⇧7` | Reads the text selected in the frontmost app. While Readr is reading, pressing it with nothing selected stops. |
+| `⌘⇧8` | Reads the clipboard: text, or the text in a copied image. |
+| Space / Esc | Pause or stop, once you've clicked into the panel. |
+
+In the panel, click any word to read from there, and use the footer to change the voice or speed.
+
+**Voices.** Apps can't use Siri voices.
+The most natural voices Readr can use are the free Premium ones.
+To get them, go to System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, and download Ava (Premium) or Zoe (Premium).
+"Auto" then picks the best one you have.
+Personal Voices are listed too, but they're only used when you pick one by name.
+
+**Selected text in any app.** Readr first asks the app through Accessibility.
+Apps that don't answer that way, like Chrome or Slack, get a quick Cmd+C instead, and Readr puts your clipboard back afterward.
+
+## Pacer
+
+Hold Option (you can change the key) over any text and swipe sideways on the trackpad or mouse.
+A thin underline locks onto the line and follows your hand at your own pace, like a finger on paper.
+Nothing moves on its own.
+
+- **Movement:** the guide follows how far your hand moves, not where the pointer is, so a short swipe covers a whole line. The pointer is frozen and hidden while you hold the key, and reappears where the underline ended.
+- **Sticky lines:** sideways motion cancels vertical wobble, so only a deliberate push up or down changes lines.
+- **Line return:** at the end of a line, swing back left and the guide drops to the next line. A quick flick left from mid-line does the same.
+- **Latch:** double-tap the key to keep the guide on without holding it. Tap again or press Esc to release.
+- **Any app:** text is found by on-device OCR of a band around the pointer, so it works in browsers, PDFs and Electron apps too.
+
+The dials (hold key, Reach, Line lock, line return, flick, style, color, weight) are in Settings → Pacer.
+
+## Permissions
+
+Readr → Settings → General shows what each feature needs, with a button for each.
+
+- **Accessibility:** reads selections and word positions, and watches the hold key.
+- **Screen Recording:** OCR of the region you pick, and of the text under the pointer. macOS applies this permission only after Readr restarts, so there's a Restart button.
+
+## URL scheme
+
+Use these from scripts, Shortcuts or Raycast:
+
+```bash
+open -g "readr://speak/read?text=Hello%20there"
+open -g "readr://speak/screen"      # same as ⌘⇧6
+open -g "readr://speak/selection"   # same as ⌘⇧7
+open -g "readr://speak/clipboard"   # same as ⌘⇧8
+open -g "readr://speak/stop"
+open "readr://settings"
+```
+
+## Build and install
+
+```bash
+git clone https://github.com/seanx10m/readr.git
+cd readr
+```
+
+You need macOS 15 or later, plus Xcode or the Command Line Tools.
+
+```bash
+./build.sh             # builds build/Readr.app
+./build.sh --install   # also installs to ~/Applications and relaunches
+swift test             # runs every test suite
+```
+
+`build.sh` signs the app with your first valid code-signing identity, so permission grants survive rebuilds.
+With no identity, it falls back to ad-hoc signing, and macOS asks for permissions again after every build.
+
+## Layout
+
+Each feature is its own SwiftPM library, so the features build and break independently.
+
+| Target | Contents |
+|---|---|
+| `ReadrKit` | Shared pieces: the `ReadrFeature` protocol, `Permissions`, `HotKeyCenter`, `AXText`, `OCR`, `TextFlow`, `OverlayWindow`, `ScreenGrab`, `Toast` |
+| `ReadrSpeak` | Speak: selection and screen capture, voices, the karaoke panel |
+| `ReadrPacer` | Pacer: the engine, the text locator, the overlay |
+| `Readr` | The executable: menu bar, Settings window, `readr://` routing |
+
+A feature's settings live in `UserDefaults` under its own prefix (`speak.*`, `pacer.*`).
+To add a feature, conform to `ReadrFeature` and add it to the list in `AppDelegate`.
+
+## Privacy
+
+Speech and OCR run on your Mac. Readr has no analytics, accounts, or network service.
+Diagnostic logs contain event metadata, not the words you read, and are stored at
+`~/Library/Logs/Readr/readr.log`. Review logs before attaching them to a bug report.
+
+## Contributing
+
+Bug reports and pull requests are welcome. Include your macOS version, steps to
+reproduce, and the feature involved. Run `swift test` and `./build.sh` before
+submitting a change. Screen capture, Accessibility, voices, and trackpad behavior
+also need a manual check on a Mac with the relevant permissions.
+
+## License
+
+MIT © 2026 Sean Muse. See [LICENSE](LICENSE).

@@ -1,0 +1,49 @@
+import AppKit
+
+/// The Speak feature's settings. All keys start with "speak." (see `ReadrFeature`).
+enum SpeakSettings {
+    static let voiceKey = "speak.voice"
+    static let rateKey = "speak.rate"
+    static let panelFrameKey = "speak.panelFrame"
+    static let compactFrameKey = "speak.compactFrame"
+    static let compactKey = "speak.compact"
+
+    /// The panel shows only its control bar (the text is followed on screen instead).
+    /// On by default: the full karaoke text is one click away (the expand button).
+    static var compact: Bool {
+        get { UserDefaults.standard.object(forKey: compactKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: compactKey) }
+    }
+
+    static var compactFrame: NSRect? {
+        get { UserDefaults.standard.string(forKey: compactFrameKey).map(NSRectFromString) }
+        set { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: compactFrameKey) }
+    }
+
+    /// Reading speeds offered, as multipliers of the system's normal rate.
+    static let speeds: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+
+    /// A voice identifier, or `Voices.autoID` for the best available voice.
+    static var voice: String {
+        get { UserDefaults.standard.string(forKey: voiceKey) ?? Voices.autoID }
+        set { UserDefaults.standard.set(newValue, forKey: voiceKey) }
+    }
+
+    static var rate: Double {
+        get {
+            let r = UserDefaults.standard.double(forKey: rateKey)
+            return r == 0 ? 1.0 : min(max(r, speeds.first!), speeds.last!)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: rateKey) }
+    }
+
+    static var panelFrame: NSRect? {
+        get { UserDefaults.standard.string(forKey: panelFrameKey).map(NSRectFromString) }
+        set { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: panelFrameKey) }
+    }
+
+    /// "1×", "1.25×".
+    static func label(forRate r: Double) -> String {
+        (r.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(r)) : String(r)) + "\u{00D7}"
+    }
+}

@@ -1,0 +1,325 @@
+import AppKit
+import QuartzCore
+import ReadrKit
+
+/// Turns the global input stream into the on-screen guide.
+///
+/// Hold the key (after a short arming delay, so Option+letter typing never flashes it):
+/// read the text around the pointer, freeze and hide the pointer, then feed raw mouse
+/// deltas to `PacerEngine` and draw its underline on a click-through overlay. Let go:
+/// the underline fades, and the pointer reappears where the underline was.
+/// Double-tap the key to latch the guide on; tap again or press Esc to release.
+@MainActor
+final class PacerController {
+    private enum Phase { case idle, arming, active }
+
+    private var settings = PacerSettings.snapshot()
+    private var phase = Phase.idle
+    private var latched = false
+    private var engine: PacerEngine?
+    private var pendingLines: Task<[PacerLine], Never>?
+    private var armTimer: Timer?
+    private var rescanTask: Task<Void, Never>?
+    private var scrollDebounce: Timer?
+    private var pressAt: TimeInterval = 0
+    private var lastTap: TimeInterval = 0
+    private var startPoint: CGPoint = .zero
+    private var cursorFrozen = false
+
+    private var tap: CFMachPort?
+    private var tapSource: CFRunLoopSource?
+    private var retryTimer: Timer?
+
+    private let renderer = UnderlineRenderer()
+    private var drawnLine = -1
+
+    static let armDelay: TimeInterval = 0.12
+
+    // MARK: - Lifecycle
+
+    func start() {
+        guard tap == nil else { return }
+        if !installTap() {
+            // No Accessibility permission yet: keep trying quietly until it is granted.
+            retryTimer?.invalidate()
+            retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.installTap() else { return }
+                    self.retryTimer?.invalidate(); self.retryTimer = nil
+                }
+            }
+        }
+    }
+
+    func stop() {
+        deactivate()
+        retryTimer?.invalidate(); retryTimer = nil
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
+        tap = nil; tapSource = nil
+    }
+
+    private func installTap() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let types: [CGEventType] = [.flagsChanged, .mouseMoved, .leftMouseDragged, .rightMouseDragged,
+                                    .otherMouseDragged, .scrollWheel, .keyDown, .leftMouseDown, .rightMouseDown]
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                           options: .listenOnly, eventsOfInterest: mask,
+                                           callback: { _, type, event, info in
+                                               guard let info else { return Unmanaged.passUnretained(event) }
+                                               let c = Unmanaged<PacerController>.fromOpaque(info).takeUnretainedValue()
+                                               MainActor.assumeIsolated { c.handle(type, event) }
+                                               return Unmanaged.passUnretained(event)
+                                           }, userInfo: me) else { return false }
+        tap = port
+        tapSource = CFMachPortCreateRunLoopSource(nil, port, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), tapSource, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        return true
+    }
+
+    // MARK: - Input
+
+    private func handle(_ type: CGEventType, _ event: CGEvent) {
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        case .flagsChanged:
+            flagsChanged(event.flags)
+        case .keyDown:
+            if phase == .arming { cancelArming() }
+            if phase == .active, latched, event.getIntegerValueField(.keyboardEventKeycode) == 53 { // Esc
+                latched = false; deactivate()
+            }
+        case .leftMouseDown, .rightMouseDown:
+            if phase == .arming { cancelArming() } // Option-click belongs to the app
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            guard phase == .active, engine != nil else { return }
+            let dx = event.getDoubleValueField(.mouseEventDeltaX)
+            let dy = event.getDoubleValueField(.mouseEventDeltaY)
+            let before = engine!.lock
+            engine!.move(dx: dx, dy: dy, time: CACurrentMediaTime())
+            draw()
+            if engine!.lock != before, engine!.isAtTextEdge { rescan() }
+        case .scrollWheel:
+            guard phase == .active else { return }
+            // The text slides under a guide that stays put; re-read once scrolling settles.
+            scrollDebounce?.invalidate()
+            scrollDebounce = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.rescan() }
+            }
+        default:
+            break
+        }
+    }
+
+    private func flagsChanged(_ flags: CGEventFlags) {
+        let held = settings.holdKey.matches(flags)
+        let now = CACurrentMediaTime()
+        if held {
+            guard phase == .idle else { return }
+            settings = PacerSettings.snapshot()
+            guard settings.enabled else { return }
+            pressAt = now
+            beginArming()
+        } else {
+            let shortTap = now - pressAt < 0.23
+            if phase == .arming { cancelArming() }
+            if shortTap {
+                if now - lastTap < 0.42 {
+                    lastTap = 0
+                    latched.toggle()
+                    if latched { beginArming(immediate: true) } else { deactivate() }
+                    return
+                }
+                lastTap = now
+            }
+            if phase == .active, !latched { deactivate() }
+        }
+    }
+
+    // MARK: - Activation
+
+    private func beginArming(immediate: Bool = false) {
+        guard ensurePermissions() else { return }
+        phase = .arming
+        startPoint = CGEvent(source: nil)?.location ?? .zero
+        let p = startPoint
+        // Start reading the screen right away, so the text is ready when the delay ends.
+        pendingLines = Task { await TextLocator.lines(around: p) }
+        armTimer?.invalidate()
+        armTimer = Timer.scheduledTimer(withTimeInterval: immediate ? 0 : Self.armDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.activate() }
+        }
+    }
+
+    private func cancelArming() {
+        armTimer?.invalidate(); armTimer = nil
+        pendingLines?.cancel(); pendingLines = nil
+        if phase == .arming { phase = .idle }
+    }
+
+    private func activate() {
+        guard phase == .arming, let task = pendingLines else { return }
+        Task { @MainActor in
+            let lines = await task.value
+            guard self.phase == .arming else { return }
+            guard let e = PacerEngine(lines: lines, at: self.startPoint, tuning: self.settings.tuning,
+                                      time: CACurrentMediaTime()) else {
+                self.phase = .idle; self.latched = false
+                Toast.show("No text found under the pointer", success: false)
+                return
+            }
+            self.engine = e
+            self.phase = .active
+            self.freezeCursor(true)
+            self.drawnLine = -1
+            self.draw(appearing: true)
+        }
+    }
+
+    private func deactivate() {
+        cancelArming()
+        rescanTask?.cancel(); rescanTask = nil
+        scrollDebounce?.invalidate(); scrollDebounce = nil
+        if phase == .active, let u = engine?.underline, let line = engine?.currentLine {
+            // Leave the pointer where the reader's eye is.
+            freezeCursor(false, warpTo: CGPoint(x: u.x + u.width / 2, y: line.mid))
+        } else {
+            freezeCursor(false)
+        }
+        phase = .idle
+        engine = nil
+        renderer.hide()
+    }
+
+    private func rescan() {
+        guard phase == .active, let line = engine?.currentLine, rescanTask == nil else { return }
+        let anchor = CGPoint(x: (line.x0 + line.x1) / 2, y: line.mid)
+        rescanTask = Task { @MainActor in
+            let lines = await TextLocator.lines(around: anchor)
+            self.rescanTask = nil
+            guard self.phase == .active, !lines.isEmpty else { return }
+            self.engine?.replaceLines(lines, keepingY: anchor.y)
+            self.drawnLine = -1
+            self.draw()
+        }
+    }
+
+    private func ensurePermissions() -> Bool {
+        if Permissions.isGranted(.screenRecording) { return true }
+        Permissions.ensure(.screenRecording, reason: "see the text under the pacer")
+        return false
+    }
+
+    // MARK: - Demo
+
+    /// Runs the real pipeline (screen read, engine, overlay) with a scripted hand: a swipe
+    /// across a line, a carriage return, half the next line. The pointer is never frozen or
+    /// moved, so it is safe to trigger while someone is using the Mac.
+    /// `readr://pacer/demo?x=&y=` (global points, y down).
+    func demo(at p: CGPoint) {
+        guard phase == .idle else { return }
+        settings = PacerSettings.snapshot()
+        Task { @MainActor in
+            let lines = await TextLocator.lines(around: p)
+            DebugLog.write("pacer", "demo at \(Int(p.x)),\(Int(p.y)): \(lines.count) lines")
+            guard self.phase == .idle,
+                  let e = PacerEngine(lines: lines, at: p, tuning: self.settings.tuning, time: CACurrentMediaTime()) else {
+                Toast.show("Pacer demo: no text found there", success: false)
+                return
+            }
+            self.engine = e
+            self.phase = .active
+            self.drawnLine = -1
+            self.draw(appearing: true)
+            let script: [(dx: CGFloat, steps: Int)] = [(4, 80), (-14, 24), (4, 40)]
+            for (dx, steps) in script {
+                for k in 0..<steps {
+                    try? await Task.sleep(for: .milliseconds(8))
+                    guard self.phase == .active, self.engine != nil else { return }
+                    self.engine!.move(dx: dx, dy: 0, time: CACurrentMediaTime())
+                    self.draw()
+                    if k == steps - 1, let u = self.engine?.underline {
+                        DebugLog.write("pacer", "demo underline line \(u.lineIndex) x \(Int(u.x)) y \(Int(u.y)) w \(Int(u.width))")
+                    }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(1200))
+            if self.phase == .active { self.deactivate() }
+        }
+    }
+
+    // MARK: - Pointer
+
+    private func freezeCursor(_ freeze: Bool, warpTo point: CGPoint? = nil) {
+        guard freeze != cursorFrozen else { return }
+        cursorFrozen = freeze
+        if freeze {
+            CGAssociateMouseAndMouseCursorPosition(0)
+            BackgroundCursor.hide()
+        } else {
+            if let point { CGWarpMouseCursorPosition(point) }
+            CGAssociateMouseAndMouseCursorPosition(1)
+            BackgroundCursor.show()
+        }
+    }
+
+    // MARK: - Drawing
+
+    private func draw(appearing: Bool = false) {
+        guard let engine else { return }
+        let u = engine.underline
+        let lineChanged = u.lineIndex != drawnLine
+        renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
+                      glide: (appearing || !lineChanged) ? nil : 0.07)
+        drawnLine = u.lineIndex
+    }
+}
+
+/// Hiding the pointer from a background app. `CGDisplayHideCursor` only works for the
+/// frontmost app unless the connection opts in through the private "SetsCursorInBackground"
+/// property, which is how background utilities do it. Looked up at runtime so a missing
+/// symbol degrades to a visible (but frozen) pointer instead of a crash.
+@MainActor
+enum BackgroundCursor {
+    private static var hidden = false
+
+    static func hide() {
+        guard !hidden else { return }
+        allowBackgroundCursorControl()
+        CGDisplayHideCursor(CGMainDisplayID())
+        hidden = true
+    }
+
+    static func show() {
+        guard hidden else { return }
+        CGDisplayShowCursor(CGMainDisplayID())
+        hidden = false
+    }
+
+    private static var allowed = false
+    private static func allowBackgroundCursorControl() {
+        guard !allowed else { return }
+        allowed = true
+        typealias DefaultConnection = @convention(c) () -> Int32
+        typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+        guard let h = dlopen(nil, RTLD_NOW),
+              let c = dlsym(h, "_CGSDefaultConnection"),
+              let s = dlsym(h, "CGSSetConnectionProperty") else { return }
+        let conn = unsafeBitCast(c, to: DefaultConnection.self)()
+        _ = unsafeBitCast(s, to: SetProperty.self)(conn, conn, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+    }
+}
+
+extension NSColor {
+    convenience init(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        let v = UInt32(s, radix: 16) ?? 0xF5A524
+        self.init(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                  blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+}

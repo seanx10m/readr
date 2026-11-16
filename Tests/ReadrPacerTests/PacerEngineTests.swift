@@ -1,0 +1,157 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import ReadrPacer
+
+/// Mirrors the real-input Playwright checks that the HTML prototype passed, so the native
+/// engine keeps the behavior Sean tested and liked.
+@MainActor
+struct PacerEngineTests {
+    // Ten lines 600pt wide, 20pt tall, 31pt apart; a word every 60pt.
+    static func page(x0: CGFloat = 0, width: CGFloat = 600, count: Int = 10) -> [PacerLine] {
+        (0..<count).map { i in
+            let top = CGFloat(i) * 31
+            let words = stride(from: x0, to: x0 + width, by: 60).map { $0...($0 + 50) }
+            return PacerLine(top: top, bottom: top + 20, x0: x0, x1: x0 + width, words: words)
+        }
+    }
+
+    /// Plays a stroke as ~120 Hz events.
+    struct Hand {
+        var engine: PacerEngine
+        var t: TimeInterval = 0
+        mutating func stroke(dx: CGFloat, dy: CGFloat, steps: Int, ms: Double = 8, wobble: CGFloat = 0) {
+            for i in 1...steps {
+                t += ms / 1000
+                let w = wobble == 0 ? 0 : sin(CGFloat(i)) * wobble
+                engine.move(dx: dx / CGFloat(steps), dy: dy / CGFloat(steps) + w, time: t)
+            }
+        }
+        mutating func wait(_ s: Double) { t += s }
+        var lock: Int { engine.lock }
+    }
+
+    func hand(at p: CGPoint = CGPoint(x: 5, y: 10), tuning: PacerTuning = PacerTuning()) -> Hand {
+        Hand(engine: PacerEngine(lines: Self.page(), at: p, tuning: tuning, time: 0)!)
+    }
+
+    @Test func startsOnNearestLine() {
+        let e = PacerEngine(lines: Self.page(), at: CGPoint(x: 100, y: 75), tuning: PacerTuning(), time: 0)!
+        #expect(e.lock == 2)
+    }
+
+    @Test func noLinesNoEngine() {
+        #expect(PacerEngine(lines: [], at: .zero, tuning: PacerTuning(), time: 0) == nil)
+    }
+
+    @Test func slowReadMovesForwardWithFineControl() {
+        var h = hand()
+        let x0 = h.engine.underline.x
+        h.stroke(dx: 40, dy: 0, steps: 60, ms: 10)
+        let moved = h.engine.underline.x - x0
+        #expect(moved > 30 && moved < 40 * 2.2 * 1.4)
+    }
+
+    @Test func wobblySwipeStaysOnLine() {
+        var h = hand()
+        h.stroke(dx: 300, dy: 0, steps: 30, wobble: 5)
+        #expect(h.lock == 0)
+    }
+
+    @Test func carriageReturnDropsToNextLine() {
+        var h = hand()
+        h.stroke(dx: 300, dy: 0, steps: 30)
+        h.stroke(dx: -300, dy: 0, steps: 20)
+        #expect(h.lock == 1)
+    }
+
+    @Test func downwardDriftAfterReturnIsAbsorbed() {
+        var h = hand()
+        h.stroke(dx: 300, dy: 0, steps: 30)
+        h.stroke(dx: -300, dy: 0, steps: 20)
+        h.stroke(dx: 0, dy: 30, steps: 6)
+        #expect(h.lock == 1)
+    }
+
+    @Test func deliberateVerticalPushChangesLine() {
+        var h = hand(at: CGPoint(x: 100, y: 75))
+        h.stroke(dx: 0, dy: 64, steps: 8, ms: 12)
+        #expect(h.lock == 3)
+        h.stroke(dx: 0, dy: -64, steps: 8, ms: 12)
+        #expect(h.lock == 2)
+    }
+
+    @Test func sidewaysStrokeWithDriftStays() {
+        var h = hand(at: CGPoint(x: 100, y: 75))
+        h.stroke(dx: 160, dy: 40, steps: 20, ms: 10)
+        #expect(h.lock == 2)
+    }
+
+    @Test func slowRereadBackwardDoesNotJump() {
+        var h = hand(at: CGPoint(x: 400, y: 75))
+        h.stroke(dx: -60, dy: 0, steps: 40, ms: 15)
+        #expect(h.lock == 2)
+    }
+
+    @Test func flickLeftJumpsToNextLineStart() {
+        var h = hand(at: CGPoint(x: 300, y: 75))
+        h.wait(0.2)
+        h.stroke(dx: -70, dy: 0, steps: 6, ms: 17)
+        #expect(h.lock == 3)
+        #expect(h.engine.underline.x == 0)
+    }
+
+    @Test func flickCanBeTurnedOff() {
+        var t = PacerTuning(); t.flickToNextLine = false
+        var h = hand(at: CGPoint(x: 300, y: 75), tuning: t)
+        h.wait(0.2)
+        h.stroke(dx: -70, dy: 0, steps: 6, ms: 17)
+        #expect(h.lock == 2)
+    }
+
+    @Test func higherLineLockNeedsMoreTravel() {
+        var t = PacerTuning(); t.lineLock = 3
+        var h = hand(at: CGPoint(x: 100, y: 75), tuning: t)
+        h.stroke(dx: 0, dy: 64, steps: 8, ms: 12)
+        #expect(h.lock == 2)
+    }
+
+    @Test func wordStyleSnapsToWholeWord() {
+        var t = PacerTuning(); t.style = .word
+        let e = PacerEngine(lines: Self.page(), at: CGPoint(x: 140, y: 10), tuning: t, time: 0)!
+        #expect(e.underline.x == 120)
+        #expect(e.underline.width == 50)
+    }
+
+    @Test func columnsStepDownTheirOwnColumn() {
+        let left = Self.page(x0: 0, width: 300, count: 5)
+        let right = Self.page(x0: 400, width: 300, count: 5)
+        let e = PacerEngine(lines: left + right, at: CGPoint(x: 450, y: 10), tuning: PacerTuning(), time: 0)!
+        #expect(e.lock == 5)
+        #expect(e.neighbor(of: 5, below: true) == 6)
+        #expect(e.neighbor(of: 4, below: true) == nil)
+    }
+
+    @Test func replaceLinesKeepsScreenHeight() {
+        var h = hand(at: CGPoint(x: 100, y: 75))
+        let shifted = Self.page().map { var l = $0; l.top -= 31; l.bottom -= 31; return l }
+        h.engine.replaceLines(shifted, keepingY: 72)
+        #expect(h.lock == 3)
+    }
+
+    @Test func holdKeyMatchesExactly() {
+        #expect(HoldKey.option.matches(.maskAlternate))
+        #expect(HoldKey.option.matches([.maskAlternate, .maskShift]))
+        #expect(!HoldKey.option.matches([.maskAlternate, .maskCommand]))
+        #expect(HoldKey.controlOption.matches([.maskControl, .maskAlternate]))
+    }
+
+    @Test func settingsSnapshotUsesDefaults() {
+        let store = UserDefaults(suiteName: "readr.pacer.tests.\(UUID().uuidString)")!
+        let s = PacerSettings.snapshot(store)
+        #expect(s.holdKey == .option)
+        #expect(s.tuning.reach == 2.2)
+        #expect(s.tuning.lineLock == 1.6)
+        #expect(s.colorHex == "#F5A524")
+    }
+}
