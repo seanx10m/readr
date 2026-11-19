@@ -36,7 +36,8 @@ Nothing moves on its own.
 - **Movement:** the guide follows how far your hand moves, not where the pointer is, so a short swipe covers a whole line. The pointer is frozen and hidden while you hold the key, and reappears where the underline ended.
 - **Sticky lines:** sideways motion cancels vertical wobble, so only a deliberate push up or down changes lines.
 - **Line return:** at the end of a line, swing back left and the guide drops to the next line. A quick flick left from mid-line does the same.
-- **Latch:** double-tap the key to keep the guide on without holding it. Tap again or press Esc to release.
+- **Latch:** double-tap the key to keep the guide on without holding it.
+- **Dismiss:** pressing the key again, or Esc, always takes the guide down and gives the pointer back, latched or not.
 - **Any app:** text is found by on-device OCR of a band around the pointer, so it works in browsers, PDFs and Electron apps too.
 
 The dials (hold key, Reach, Line lock, line return, flick, style, color, weight) are in Settings → Pacer.

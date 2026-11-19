@@ -8,21 +8,20 @@ import ReadrKit
 /// read the text around the pointer, freeze and hide the pointer, then feed raw mouse
 /// deltas to `PacerEngine` and draw its underline on a click-through overlay. Let go:
 /// the underline fades, and the pointer reappears where the underline was.
-/// Double-tap the key to latch the guide on; tap again or press Esc to release.
+/// Double-tap the key to latch the guide on. Pressing the key again, or Esc, always
+/// takes the guide down (see `PacerGesture`).
 @MainActor
 final class PacerController {
     private enum Phase { case idle, arming, active }
 
     private var settings = PacerSettings.snapshot()
     private var phase = Phase.idle
-    private var latched = false
+    private var gesture = PacerGesture()
     private var engine: PacerEngine?
     private var pendingLines: Task<[PacerLine], Never>?
     private var armTimer: Timer?
     private var rescanTask: Task<Void, Never>?
     private var scrollDebounce: Timer?
-    private var pressAt: TimeInterval = 0
-    private var lastTap: TimeInterval = 0
     private var startPoint: CGPoint = .zero
     private var cursorFrozen = false
 
@@ -53,6 +52,7 @@ final class PacerController {
 
     func stop() {
         deactivate()
+        gesture = PacerGesture()
         retryTimer?.invalidate(); retryTimer = nil
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
@@ -89,12 +89,11 @@ final class PacerController {
         case .flagsChanged:
             flagsChanged(event.flags)
         case .keyDown:
-            if phase == .arming { cancelArming() }
-            if phase == .active, latched, event.getIntegerValueField(.keyboardEventKeycode) == 53 { // Esc
-                latched = false; deactivate()
-            }
+            let esc = event.getIntegerValueField(.keyboardEventKeycode) == 53
+            // Esc always takes the guide down; typing while it arms means Option+letter.
+            if (esc && phase != .idle) || phase == .arming { perform(gesture.cancel(), "key") }
         case .leftMouseDown, .rightMouseDown:
-            if phase == .arming { cancelArming() } // Option-click belongs to the app
+            if phase == .arming { perform(gesture.cancel(), "click") } // Option-click belongs to the app
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             guard phase == .active, engine != nil else { return }
             let dx = event.getDoubleValueField(.mouseEventDeltaX)
@@ -116,27 +115,24 @@ final class PacerController {
     }
 
     private func flagsChanged(_ flags: CGEventFlags) {
-        let held = settings.holdKey.matches(flags)
-        let now = CACurrentMediaTime()
-        if held {
-            guard phase == .idle else { return }
+        let action = gesture.key(held: settings.holdKey.matches(flags), engaged: phase != .idle,
+                                 now: CACurrentMediaTime())
+        perform(action, "hold key")
+    }
+
+    private func perform(_ action: PacerGesture.Action, _ cause: String) {
+        switch action {
+        case .none:
+            break
+        case .arm:
             settings = PacerSettings.snapshot()
-            guard settings.enabled else { return }
-            pressAt = now
-            beginArming()
-        } else {
-            let shortTap = now - pressAt < 0.23
-            if phase == .arming { cancelArming() }
-            if shortTap {
-                if now - lastTap < 0.42 {
-                    lastTap = 0
-                    latched.toggle()
-                    if latched { beginArming(immediate: true) } else { deactivate() }
-                    return
-                }
-                lastTap = now
-            }
-            if phase == .active, !latched { deactivate() }
+            if settings.enabled { beginArming() }
+        case .latch:
+            DebugLog.write("pacer", "latched")
+            if phase != .active { beginArming(immediate: true) }
+        case .dismiss:
+            if phase != .idle { DebugLog.write("pacer", "dismissed by \(cause)") }
+            deactivate()
         }
     }
 
@@ -168,13 +164,15 @@ final class PacerController {
             guard self.phase == .arming else { return }
             guard let e = PacerEngine(lines: lines, at: self.startPoint, tuning: self.settings.tuning,
                                       time: CACurrentMediaTime()) else {
-                self.phase = .idle; self.latched = false
+                self.phase = .idle
+                _ = self.gesture.cancel()
                 Toast.show("No text found under the pointer", success: false)
                 return
             }
             self.engine = e
             self.phase = .active
             self.freezeCursor(true)
+            DebugLog.write("pacer", "active, \(lines.count) lines")
             self.drawnLine = -1
             self.draw(appearing: true)
         }
