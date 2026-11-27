@@ -24,6 +24,13 @@ final class PacerController {
     private var scrollDebounce: Timer?
     private var startPoint: CGPoint = .zero
     private var cursorFrozen = false
+    /// Times this activation had to hide the pointer again; logged once, then at the end.
+    private var reasserts = 0
+    /// Times the pointer had drifted off its anchor and was put back; the largest drift seen.
+    private var repins = 0
+    private var maxDrift: CGFloat = 0
+    /// The jump of the last recenter, not yet seen in an event's deltas.
+    private var pendingWarp: CGVector?
 
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
@@ -96,12 +103,24 @@ final class PacerController {
             if phase == .arming { perform(gesture.cancel(), "click") } // Option-click belongs to the app
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             guard phase == .active, engine != nil else { return }
-            let dx = event.getDoubleValueField(.mouseEventDeltaX)
-            let dy = event.getDoubleValueField(.mouseEventDeltaY)
+            // Something else (the front app, a display change) can show the pointer again.
+            if cursorFrozen, BackgroundCursor.reassert() {
+                reasserts += 1
+                if reasserts == 1 { DebugLog.write("pacer", "pointer reappeared, hid it again") }
+            }
+            var dx = event.getDoubleValueField(.mouseEventDeltaX)
+            var dy = event.getDoubleValueField(.mouseEventDeltaY)
+            // The first move after a recenter reports the warp's jump on top of the hand's
+            // motion (measured: within a few points of it), so take the jump back out.
+            if let w = pendingWarp {
+                dx -= w.dx; dy -= w.dy
+                pendingWarp = nil
+            }
             let before = engine!.lock
             engine!.move(dx: dx, dy: dy, time: CACurrentMediaTime())
             draw()
             if engine!.lock != before, engine!.isAtTextEdge { rescan() }
+            if cursorFrozen { recenterIfFar(event.location) }
         case .scrollWheel:
             guard phase == .active else { return }
             // The text slides under a guide that stays put; re-read once scrolling settles.
@@ -131,7 +150,11 @@ final class PacerController {
             DebugLog.write("pacer", "latched")
             if phase != .active { beginArming(immediate: true) }
         case .dismiss:
-            if phase != .idle { DebugLog.write("pacer", "dismissed by \(cause)") }
+            if phase != .idle {
+                DebugLog.write("pacer", "dismissed by \(cause)"
+                               + (reasserts > 0 ? ", pointer re-hidden \(reasserts)x" : "")
+                               + (repins > 0 ? ", pointer recentered \(repins)x, max drift \(Int(maxDrift)) pt" : ""))
+            }
             deactivate()
         }
     }
@@ -159,20 +182,29 @@ final class PacerController {
 
     private func activate() {
         guard phase == .arming, let task = pendingLines else { return }
+        // Take the pointer now, not after the screen read: OCR can take a beat, and a
+        // pointer still visible and moving under a held key is what reads as a bug.
+        freezeCursor(true)
+        reasserts = 0
+        repins = 0
+        maxDrift = 0
+        pendingWarp = nil
+        let armedAt = CACurrentMediaTime()
         Task { @MainActor in
             let lines = await task.value
             guard self.phase == .arming else { return }
             guard let e = PacerEngine(lines: lines, at: self.startPoint, tuning: self.settings.tuning,
                                       time: CACurrentMediaTime()) else {
                 self.phase = .idle
+                self.freezeCursor(false)
                 _ = self.gesture.cancel()
                 Toast.show("No text found under the pointer", success: false)
                 return
             }
             self.engine = e
             self.phase = .active
-            self.freezeCursor(true)
-            DebugLog.write("pacer", "active, \(lines.count) lines")
+            let wait = Int((CACurrentMediaTime() - armedAt) * 1000)
+            DebugLog.write("pacer", "active, \(lines.count) lines, read took \(wait) ms, pointer \(BackgroundCursor.isVisible ? "VISIBLE" : "hidden")")
             self.drawnLine = -1
             self.draw(appearing: true)
         }
@@ -256,6 +288,8 @@ final class PacerController {
         guard freeze != cursorFrozen else { return }
         cursorFrozen = freeze
         if freeze {
+            // A warp would otherwise mute the hand for a quarter second each time.
+            CGEventSource(stateID: .combinedSessionState)?.localEventsSuppressionInterval = 0
             CGAssociateMouseAndMouseCursorPosition(0)
             BackgroundCursor.hide()
         } else {
@@ -265,14 +299,38 @@ final class PacerController {
         }
     }
 
+    /// Dissociating the mouse from the pointer only holds for the frontmost app, and Readr
+    /// never is, so the real pointer keeps following the hand. Left alone it would pin to a
+    /// screen edge and stop reporting motion, so once it strays far it goes back to the anchor.
+    private func recenterIfFar(_ p: CGPoint) {
+        let drift = hypot(p.x - startPoint.x, p.y - startPoint.y)
+        maxDrift = max(maxDrift, drift)
+        guard drift > Self.recenterRadius || Self.atScreenEdge(p) else { return }
+        repins += 1
+        CGWarpMouseCursorPosition(startPoint)
+        pendingWarp = CGVector(dx: startPoint.x - p.x, dy: startPoint.y - p.y)
+    }
+
+    static let recenterRadius: CGFloat = 120
+
+    /// A pointer on a screen edge stops moving, so the hand's motion would be lost.
+    private static func atScreenEdge(_ p: CGPoint) -> Bool {
+        var id = CGDirectDisplayID(0), n: UInt32 = 0
+        guard CGGetDisplaysWithPoint(p, 1, &id, &n) == .success, n > 0 else { return true }
+        let b = CGDisplayBounds(id)
+        return p.x <= b.minX + 1 || p.x >= b.maxX - 2 || p.y <= b.minY + 1 || p.y >= b.maxY - 2
+    }
+
     // MARK: - Drawing
 
     private func draw(appearing: Bool = false) {
         guard let engine else { return }
         let u = engine.underline
         let lineChanged = u.lineIndex != drawnLine
+        let c = engine.currentLine
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
-                      glide: (appearing || !lineChanged) ? nil : 0.07)
+                      glide: (appearing || !lineChanged) ? nil : 0.07,
+                      line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark)
         drawnLine = u.lineIndex
     }
 }
@@ -284,19 +342,43 @@ final class PacerController {
 @MainActor
 enum BackgroundCursor {
     private static var hidden = false
+    /// Hide calls not yet balanced by a show: the system keeps a count.
+    private static var hideCount = 0
 
     static func hide() {
         guard !hidden else { return }
         allowBackgroundCursorControl()
         CGDisplayHideCursor(CGMainDisplayID())
+        hideCount += 1
         hidden = true
     }
 
     static func show() {
         guard hidden else { return }
-        CGDisplayShowCursor(CGMainDisplayID())
+        for _ in 0..<hideCount { CGDisplayShowCursor(CGMainDisplayID()) }
+        hideCount = 0
         hidden = false
     }
+
+    /// While hidden, hides again if the pointer is on screen anyway. True if it was.
+    static func reassert() -> Bool {
+        guard hidden, isVisible else { return false }
+        CGDisplayHideCursor(CGMainDisplayID())
+        hideCount += 1
+        return true
+    }
+
+    /// `CGCursorIsVisible` is marked unavailable to Swift but still exported; looked up
+    /// at runtime, and reported as hidden if it ever goes away.
+    static var isVisible: Bool {
+        guard let fn = isVisibleFn else { return false }
+        return fn() != 0
+    }
+
+    private static let isVisibleFn: (@convention(c) () -> UInt32)? = {
+        guard let h = dlopen(nil, RTLD_NOW), let s = dlsym(h, "CGCursorIsVisible") else { return nil }
+        return unsafeBitCast(s, to: (@convention(c) () -> UInt32).self)
+    }()
 
     private static var allowed = false
     private static func allowBackgroundCursorControl() {

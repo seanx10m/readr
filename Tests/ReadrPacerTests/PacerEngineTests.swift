@@ -54,7 +54,7 @@ struct PacerEngineTests {
 
     @Test func wobblySwipeStaysOnLine() {
         var h = hand()
-        h.stroke(dx: 300, dy: 0, steps: 30, wobble: 5)
+        h.stroke(dx: 180, dy: 0, steps: 30, wobble: 5)
         #expect(h.lock == 0)
     }
 
@@ -99,6 +99,38 @@ struct PacerEngineTests {
         h.stroke(dx: -70, dy: 0, steps: 6, ms: 17)
         #expect(h.lock == 3)
         #expect(h.engine.underline.x == 0)
+    }
+
+    @Test func pushingPastTheEndWrapsToNextLineStart() {
+        var h = hand()
+        h.stroke(dx: 190, dy: 0, steps: 30)   // reach the end
+        #expect(h.lock == 0)
+        h.stroke(dx: 160, dy: 0, steps: 25)   // keep pushing right
+        #expect(h.lock == 1)
+        #expect(h.engine.underline.x < 80)
+    }
+
+    @Test func restingAtTheEndDoesNotWrap() {
+        var h = hand()
+        h.stroke(dx: 190, dy: 0, steps: 30)
+        h.stroke(dx: 15, dy: 0, steps: 4)     // small nudge at the end
+        #expect(h.lock == 0)
+    }
+
+    @Test func oneLongSwipeWrapsOnlyOnce() {
+        var h = hand()
+        h.stroke(dx: 900, dy: 0, steps: 90)
+        #expect(h.lock == 1)
+        h.wait(0.3)                           // lift, then push again
+        h.stroke(dx: 900, dy: 0, steps: 90)
+        #expect(h.lock == 2)
+    }
+
+    @Test func pushCanBeTurnedOff() {
+        var t = PacerTuning(); t.pushToNextLine = false
+        var h = hand(tuning: t)
+        h.stroke(dx: 400, dy: 0, steps: 40)
+        #expect(h.lock == 0)
     }
 
     @Test func flickCanBeTurnedOff() {

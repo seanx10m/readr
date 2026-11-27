@@ -33,14 +33,17 @@ Hold Option (you can change the key) over any text and swipe sideways on the tra
 A thin underline locks onto the line and follows your hand at your own pace, like a finger on paper.
 Nothing moves on its own.
 
-- **Movement:** the guide follows how far your hand moves, not where the pointer is, so a short swipe covers a whole line. The pointer is frozen and hidden while you hold the key, and reappears where the underline ended.
+- **Movement:** the guide follows how far your hand moves, not where the pointer is, so a short swipe covers a whole line. The pointer is hidden and held near where you started while you hold the key, and reappears where the underline ended.
 - **Sticky lines:** sideways motion cancels vertical wobble, so only a deliberate push up or down changes lines.
+- **Push to next line:** at the end of a line, keep swiping right and the guide wraps to the start of the next line. One long swipe wraps once; lift and push again for the next.
 - **Line return:** at the end of a line, swing back left and the guide drops to the next line. A quick flick left from mid-line does the same.
 - **Latch:** double-tap the key to keep the guide on without holding it.
 - **Dismiss:** pressing the key again, or Esc, always takes the guide down and gives the pointer back, latched or not.
+- **Mark:** Underline, Pointer (a small triangle above the words), Dot, Highlight, or Box.
+- **Guide:** Underline (just the bar), Band (a soft tint across the whole line, like a reading ruler), or Spotlight (everything but the current line is dimmed). See `docs/research/2026-11-24-visual-pacer-styles.md` for why these three.
 - **Any app:** text is found by on-device OCR of a band around the pointer, so it works in browsers, PDFs and Electron apps too.
 
-The dials (hold key, Reach, Line lock, line return, flick, style, color, weight) are in Settings → Pacer.
+The dials (hold key, Reach, Line lock, push, line return, flick, mark, guide, smooth or word by word, color, weight) are in Settings → Pacer.
 
 ## Permissions
 

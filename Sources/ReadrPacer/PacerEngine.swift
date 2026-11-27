@@ -37,12 +37,57 @@ public enum PacerStyle: String, CaseIterable, Sendable {
     case finger, word
 }
 
+/// The shape drawn at the reading spot.
+public enum PacerMark: String, CaseIterable, Sendable {
+    /// A rounded bar under the words.
+    case underline
+    /// A small triangle above the line, pointing down at the words.
+    case pointer
+    /// A round dot under the words.
+    case dot
+    /// A soft marker-pen highlight over the words.
+    case highlight
+    /// An outline around the words.
+    case box
+
+    public var label: String {
+        switch self {
+        case .underline: "Underline"
+        case .pointer: "Pointer"
+        case .dot: "Dot"
+        case .highlight: "Highlight"
+        case .box: "Box"
+        }
+    }
+}
+
+/// What the guide looks like around the reading spot. The underline is always drawn; the
+/// band and spotlight add a whole-line treatment (both are "reading ruler" designs).
+public enum PacerGuide: String, CaseIterable, Sendable {
+    /// Just the underline under the words at your hand.
+    case underline
+    /// A soft tinted bar across the whole current line.
+    case band
+    /// Everything except the current line is dimmed.
+    case spotlight
+
+    public var label: String {
+        switch self {
+        case .underline: "Underline"
+        case .band: "Band"
+        case .spotlight: "Spotlight"
+        }
+    }
+}
+
 public struct PacerTuning: Equatable, Sendable {
     public var style: PacerStyle = .finger
     public var reach: CGFloat = 2.2
     public var lineLock: CGFloat = 1.6
     public var autoLineReturn = true
     public var flickToNextLine = true
+    /// Keep pushing right past the end of a line and the guide wraps to the next one.
+    public var pushToNextLine = true
     public init() {}
 }
 
@@ -85,6 +130,11 @@ public struct PacerEngine {
     private var vx: CGFloat
     private var vAcc: CGFloat = 0
     private var reachedEnd = false
+    /// Travel past the line's right edge since the guide got there, in guide points.
+    private var overshoot: CGFloat = 0
+    /// False right after a push wraps, until the hand lifts or moves left, so one long
+    /// swipe never skips several lines.
+    private var pushArmed = true
     private var graceUntil: TimeInterval = 0
     private var flicks: [(t: TimeInterval, dx: CGFloat)] = []
     private var euro = OneEuroFilter()
@@ -92,6 +142,10 @@ public struct PacerEngine {
     private var drawX: CGFloat
 
     private static let lead: Double = 0.012
+
+    /// How far past the end a push must carry before the guide wraps: a third of the line
+    /// (never less than a few line heights), so the end of a line still reads as a stop.
+    static func pushDistance(line: PacerLine) -> CGFloat { max(line.width * 0.35, line.height * 3) }
 
     /// Starts on the line nearest `point`. Returns nil when there are no lines.
     public init?(lines: [PacerLine], at point: CGPoint, tuning: PacerTuning, time: TimeInterval) {
@@ -141,6 +195,7 @@ public struct PacerEngine {
 
     @discardableResult
     public mutating func move(dx: CGFloat, dy: CGFloat, time t: TimeInterval) -> Underline {
+        if t - lastT > 0.15 || dx < 0 { pushArmed = true }
         let dtMs = min(max((t - lastT) * 1000, 1), 50)
         lastT = t
         let before = lock
@@ -159,6 +214,16 @@ public struct PacerEngine {
         }
 
         var c = lines[lock]
+        if tuning.pushToNextLine, pushArmed, lock == before {
+            // Motion that would carry the guide beyond the end counts toward a wrap; any
+            // step back left cancels it, so a pause at the end never wraps by itself.
+            if vx > c.x1 + 2, dx > 0 { overshoot += vx - (c.x1 + 2) } else if dx < 0 { overshoot = 0 }
+            if overshoot > Self.pushDistance(line: c), let n = neighbor(of: lock, below: true) {
+                lock = n; reachedEnd = false; vAcc = 0; overshoot = 0; graceUntil = t + 0.7; flicks = []
+                pushArmed = false
+                c = lines[lock]; vx = c.x0
+            }
+        }
         vx = min(max(vx, c.x0 - 2), c.x1 + 2)
 
         if tuning.autoLineReturn {
@@ -183,7 +248,7 @@ public struct PacerEngine {
             }
         }
 
-        if lock != before { euro.reset(Double(vx)) }
+        if lock != before { euro.reset(Double(vx)); overshoot = 0 }
         let f = euro.filter(Double(vx), dt: dtMs / 1000)
         drawX = lock != before ? vx : min(max(CGFloat(f + euro.dx * Self.lead), c.x0 - 2), c.x1 + 2)
         return underline
@@ -198,7 +263,7 @@ public struct PacerEngine {
         let c = lines[i]
         vx = min(max(vx, c.x0), c.x1)
         drawX = vx
-        vAcc = 0; reachedEnd = false; flicks = []
+        vAcc = 0; reachedEnd = false; flicks = []; overshoot = 0
         euro.reset(Double(vx))
     }
 

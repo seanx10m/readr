@@ -7,25 +7,35 @@ import ReadrKit
 @MainActor
 final class UnderlineRenderer {
     private static var overlays: [OverlayWindow] = []
+    /// Holds the mark; its frame moves (and glides), the shape inside is redrawn to size.
     private let bar = CALayer()
+    private let shape = CAShapeLayer()
+    private var shapeKey = ""
+    /// Whole-line treatments behind the bar: a tinted band, or a dim with a hole cut out.
+    private let band = CALayer()
+    private let dim = CAShapeLayer()
     private weak var host: OverlayWindow?
     private(set) var isVisible = false
 
     /// Shows the bar with its top-left at global point (x, y).
     /// `glide` animates the move (seconds); nil moves instantly.
+    /// `line` (global rect of the current line) with a guide other than `.underline` also
+    /// draws the band or the spotlight around it.
     func show(x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat, colorHex: String,
-              glide: TimeInterval? = nil, opacity: Float = 0.92) {
+              glide: TimeInterval? = nil, opacity: Float = 0.92,
+              line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline) {
         guard let overlay = Self.overlay(for: CGPoint(x: x + width / 2, y: y)) else { return }
         let appearing = !isVisible
         CATransaction.begin()
         if overlay !== host {
-            bar.removeFromSuperlayer()
+            [dim, band, bar].forEach { $0.removeFromSuperlayer() }
+            overlay.canvas.addSublayer(dim)
+            overlay.canvas.addSublayer(band)
             overlay.canvas.addSublayer(bar)
             host = overlay
             overlay.orderFrontRegardless()
         }
-        bar.backgroundColor = NSColor(hex: colorHex).cgColor
-        bar.cornerRadius = weight / 2
+        if shape.superlayer !== bar { bar.addSublayer(shape) }
         let o = overlay.canvasPoint(fromGlobal: CGPoint(x: x, y: y))
         if let glide, !appearing {
             CATransaction.setAnimationDuration(glide)
@@ -33,13 +43,29 @@ final class UnderlineRenderer {
         } else {
             CATransaction.setDisableActions(true)
         }
-        bar.frame = CGRect(x: o.x, y: o.y, width: max(2, width), height: weight)
-        if appearing { bar.opacity = 0 }
-        CATransaction.commit()
-        if appearing || bar.opacity != opacity {
+        let lineTop = line.map { overlay.canvasPoint(fromGlobal: $0.origin).y }
+        let frame = Self.markFrame(mark, x: o.x, y: o.y, width: width, weight: weight,
+                                   lineTop: lineTop, lineHeight: line?.height)
+        bar.frame = frame
+        let key = "\(mark.rawValue) \(colorHex) \(weight) \(frame.size)"
+        if key != shapeKey {
+            shapeKey = key
             CATransaction.begin()
-            CATransaction.setAnimationDuration(0.12)
+            CATransaction.setDisableActions(true)
+            Self.drawMark(mark, in: shape, size: frame.size, weight: weight, color: NSColor(hex: colorHex))
+            CATransaction.commit()
+        }
+        layoutLine(line, guide: guide, colorHex: colorHex, on: overlay)
+        if appearing { [bar, band, dim].forEach { $0.opacity = 0 } }
+        CATransaction.commit()
+        let bandOpacity: Float = guide == .band && line != nil ? 1 : 0
+        let dimOpacity: Float = guide == .spotlight && line != nil ? 1 : 0
+        if appearing || bar.opacity != opacity || band.opacity != bandOpacity || dim.opacity != dimOpacity {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(appearing ? 0.12 : 0.2)
             bar.opacity = opacity
+            band.opacity = bandOpacity
+            dim.opacity = dimOpacity
             CATransaction.commit()
         }
         isVisible = true
@@ -50,8 +76,94 @@ final class UnderlineRenderer {
         isVisible = false
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.15)
-        bar.opacity = 0
+        [bar, band, dim].forEach { $0.opacity = 0 }
         CATransaction.commit()
+    }
+
+    /// Where the mark sits, in canvas points. (x, y) is the underline's top-left; the
+    /// line's top and height place the marks that sit above or around the words.
+    static func markFrame(_ mark: PacerMark, x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat,
+                          lineTop: CGFloat?, lineHeight: CGFloat?) -> CGRect {
+        let h = lineHeight ?? max(12, weight * 5)
+        let top = lineTop ?? (y - h)
+        let cx = x + width / 2
+        switch mark {
+        case .underline:
+            return CGRect(x: x, y: y, width: max(2, width), height: weight)
+        case .dot:
+            let d = max(6, weight * 2.2)
+            return CGRect(x: cx - d / 2, y: y, width: d, height: d)
+        case .pointer:
+            // Sized to the gap between lines, so it never covers the line above.
+            let th = max(5, h * 0.36), w = th * 1.5
+            return CGRect(x: cx - w / 2, y: top - th - 1, width: w, height: th)
+        case .highlight:
+            return CGRect(x: x - 2, y: top - 1, width: max(4, width + 4), height: h + 2)
+        case .box:
+            let p = max(3, weight)
+            return CGRect(x: x - p, y: top - p, width: max(4, width + p * 2), height: h + p * 2)
+        }
+    }
+
+    private static func drawMark(_ mark: PacerMark, in layer: CAShapeLayer, size: CGSize, weight: CGFloat,
+                                 color: NSColor) {
+        let r = CGRect(origin: .zero, size: size)
+        let path = CGMutablePath()
+        layer.frame = r
+        layer.lineJoin = .round
+        layer.strokeColor = nil
+        layer.lineWidth = 0
+        layer.fillColor = color.cgColor
+        switch mark {
+        case .underline:
+            path.addRoundedRect(in: r, cornerWidth: min(weight / 2, r.width / 2), cornerHeight: min(weight / 2, r.height / 2))
+        case .dot:
+            path.addEllipse(in: r)
+        case .pointer:
+            // Flipped canvas: y grows downward, so the tip is at the bottom.
+            path.move(to: CGPoint(x: r.minX, y: r.minY))
+            path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            path.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+            path.closeSubpath()
+            layer.strokeColor = color.cgColor
+            layer.lineWidth = 2   // rounds the corners
+        case .highlight:
+            layer.fillColor = color.withAlphaComponent(0.32).cgColor
+            path.addRoundedRect(in: r, cornerWidth: 3, cornerHeight: 3)
+        case .box:
+            let lw = max(1.5, weight * 0.6)
+            layer.fillColor = nil
+            layer.strokeColor = color.cgColor
+            layer.lineWidth = lw
+            let c = min(5, r.height / 3)
+            path.addRoundedRect(in: r.insetBy(dx: lw / 2, dy: lw / 2), cornerWidth: c, cornerHeight: c)
+        }
+        layer.path = path
+    }
+
+    /// Places the band and the spotlight's hole on `line`, padded so ascenders and
+    /// descenders stay inside. Both follow the bar's animation, so line changes glide.
+    private func layoutLine(_ line: CGRect?, guide: PacerGuide, colorHex: String, on overlay: OverlayWindow) {
+        guard let line, guide != .underline else { return }
+        let o = overlay.canvasPoint(fromGlobal: line.origin)
+        let pad = max(3, line.height * 0.35)
+        let r = CGRect(x: o.x - pad, y: o.y - pad, width: line.width + pad * 2, height: line.height + pad * 2)
+        switch guide {
+        case .band:
+            band.backgroundColor = NSColor(hex: colorHex).withAlphaComponent(0.22).cgColor
+            band.cornerRadius = min(6, r.height / 4)
+            band.frame = r
+        case .spotlight:
+            dim.frame = overlay.canvas.bounds
+            dim.fillRule = .evenOdd
+            dim.fillColor = NSColor.black.withAlphaComponent(0.55).cgColor
+            let path = CGMutablePath()
+            path.addRect(overlay.canvas.bounds)
+            path.addRoundedRect(in: r, cornerWidth: min(6, r.height / 4), cornerHeight: min(6, r.height / 4))
+            dim.path = path
+        case .underline:
+            break
+        }
     }
 
     private static func overlay(for p: CGPoint) -> OverlayWindow? {

@@ -8,12 +8,15 @@ public enum PacerSettings {
         public static let enabled = "pacer.enabled"
         public static let holdKey = "pacer.holdKey"
         public static let style = "pacer.style"
+        public static let guide = "pacer.guide"
         public static let reach = "pacer.reach"
         public static let lineLock = "pacer.lineLock"
         public static let color = "pacer.color"
         public static let weight = "pacer.weight"
         public static let autoLineReturn = "pacer.autoLineReturn"
         public static let flickToNextLine = "pacer.flickToNextLine"
+        public static let pushToNextLine = "pacer.pushToNextLine"
+        public static let mark = "pacer.mark"
         public static let readAlong = "pacer.readAlong"
     }
 
@@ -21,12 +24,15 @@ public enum PacerSettings {
         Key.enabled: true,
         Key.holdKey: HoldKey.option.rawValue,
         Key.style: PacerStyle.finger.rawValue,
+        Key.guide: PacerGuide.underline.rawValue,
         Key.reach: 2.2,
         Key.lineLock: 1.6,
         Key.color: "#F5A524",
         Key.weight: 3.0,
         Key.autoLineReturn: true,
         Key.flickToNextLine: true,
+        Key.pushToNextLine: true,
+        Key.mark: PacerMark.underline.rawValue,
         Key.readAlong: true,
     ]
 
@@ -42,6 +48,8 @@ public enum PacerSettings {
         public var tuning: PacerTuning
         public var colorHex: String
         public var weight: CGFloat
+        public var guide: PacerGuide
+        public var mark: PacerMark
     }
 
     public static func snapshot(_ store: UserDefaults = .standard) -> Snapshot {
@@ -52,12 +60,15 @@ public enum PacerSettings {
         t.lineLock = CGFloat(store.double(forKey: Key.lineLock))
         t.autoLineReturn = store.bool(forKey: Key.autoLineReturn)
         t.flickToNextLine = store.bool(forKey: Key.flickToNextLine)
+        t.pushToNextLine = store.bool(forKey: Key.pushToNextLine)
         return Snapshot(
             enabled: store.bool(forKey: Key.enabled),
             holdKey: HoldKey(rawValue: store.string(forKey: Key.holdKey) ?? "") ?? .option,
             tuning: t,
             colorHex: store.string(forKey: Key.color) ?? "#F5A524",
-            weight: CGFloat(store.double(forKey: Key.weight))
+            weight: CGFloat(store.double(forKey: Key.weight)),
+            guide: PacerGuide(rawValue: store.string(forKey: Key.guide) ?? "") ?? .underline,
+            mark: PacerMark(rawValue: store.string(forKey: Key.mark) ?? "") ?? .underline
         )
     }
 }

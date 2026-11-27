@@ -44,8 +44,9 @@ struct TextLocatorTests {
         #expect(lines.allSatisfy { $0.words.count >= 8 })
 
         let first = try #require(lines.first)
+        var tuning = PacerTuning(); tuning.pushToNextLine = false  // this checks the swing-back return
         var e = try #require(PacerEngine(lines: lines, at: CGPoint(x: first.x0 + 2, y: first.mid),
-                                         tuning: PacerTuning(), time: 0))
+                                         tuning: tuning, time: 0))
         var t = 0.0
         func stroke(_ dx: CGFloat, _ steps: Int) {
             for _ in 0..<steps { t += 0.008; e.move(dx: dx / CGFloat(steps), dy: 0, time: t) }

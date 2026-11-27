@@ -8,6 +8,9 @@ struct PacerSettingsView: View {
     @AppStorage(K.enabled) private var enabled = true
     @AppStorage(K.holdKey) private var holdKey = HoldKey.option.rawValue
     @AppStorage(K.style) private var style = PacerStyle.finger.rawValue
+    @AppStorage(K.guide) private var guide = PacerGuide.underline.rawValue
+    @AppStorage(K.mark) private var mark = PacerMark.underline.rawValue
+    @AppStorage(K.pushToNextLine) private var push = true
     @AppStorage(K.reach) private var reach = 2.2
     @AppStorage(K.lineLock) private var lineLock = 1.6
     @AppStorage(K.color) private var color = "#F5A524"
@@ -32,6 +35,9 @@ struct PacerSettingsView: View {
                      help: "How far the guide travels for each bit of hand motion. Higher covers a line with a shorter swipe.")
                 dial("Line lock", value: $lineLock, range: 0.8...3, format: "%.1f",
                      help: "How firmly the guide sticks to its line. Higher means a bigger push to change lines.")
+                Toggle("Push past the end for next line", isOn: $push)
+                Text("At the end of a line, keep swiping right and the guide wraps to the start of the next line.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Auto line return", isOn: $autoLineReturn)
                 Text("At the end of a line, swing back left and the guide drops to the next line.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -47,9 +53,18 @@ struct PacerSettingsView: View {
             }
 
             Section("Look") {
-                Picker("Style", selection: $style) {
-                    Text("Finger").tag(PacerStyle.finger.rawValue)
-                    Text("Word").tag(PacerStyle.word.rawValue)
+                Picker("Mark", selection: $mark) {
+                    ForEach(PacerMark.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Guide", selection: $guide) {
+                    ForEach(PacerGuide.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                Text(guideHelp).font(.caption).foregroundStyle(.secondary)
+                Picker("Moves", selection: $style) {
+                    Text("Smoothly").tag(PacerStyle.finger.rawValue)
+                    Text("Word by word").tag(PacerStyle.word.rawValue)
                 }
                 .pickerStyle(.segmented)
                 LabeledContent("Color") {
@@ -96,24 +111,73 @@ struct PacerSettingsView: View {
         }
     }
 
+    private var guideHelp: String {
+        switch PacerGuide(rawValue: guide) ?? .underline {
+        case .underline: "Just the underline, like a finger under the words."
+        case .band: "A soft tint across the whole line, like a reading ruler."
+        case .spotlight: "Dims everything but the line you are on."
+        }
+    }
+
     private var preview: some View {
         LabeledContent("Preview") {
             Text("the quick brown fox")
                 .font(.system(size: 15))
+                .padding(.horizontal, 4).padding(.vertical, 2)
+                .background(previewLine)
                 .overlay(alignment: .bottomLeading) { previewBar }
-                .padding(.bottom, 6)
+                .padding(.vertical, 14)
+        }
+    }
+
+    @ViewBuilder private var previewLine: some View {
+        switch PacerGuide(rawValue: guide) ?? .underline {
+        case .band: RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: NSColor(hex: color)).opacity(0.22))
+        case .spotlight: RoundedRectangle(cornerRadius: 4).fill(.background)
+                .shadow(color: .black.opacity(0.55), radius: 6)
+        case .underline: Color.clear
         }
     }
 
     private var previewBar: some View {
         GeometryReader { g in
             let isWord = style == PacerStyle.word.rawValue
-            let width: CGFloat = g.size.width * (isWord ? 0.28 : 0.42)
-            let fill = Color(nsColor: NSColor(hex: color)).opacity(0.92)
-            RoundedRectangle(cornerRadius: CGFloat(weight) / 2)
-                .fill(fill)
-                .frame(width: width, height: CGFloat(weight))
-                .offset(x: g.size.width * 0.22, y: g.size.height + 1)
+            let w: CGFloat = g.size.width * (isWord ? 0.24 : 0.36)
+            let x = g.size.width * 0.24
+            let h = g.size.height
+            let wt = CGFloat(weight)
+            let c = Color(nsColor: NSColor(hex: color))
+            switch PacerMark(rawValue: mark) ?? .underline {
+            case .underline:
+                RoundedRectangle(cornerRadius: wt / 2).fill(c.opacity(0.92))
+                    .frame(width: w, height: wt).offset(x: x, y: h + 1)
+            case .dot:
+                let d = max(6, wt * 2.2)
+                Circle().fill(c).frame(width: d, height: d).offset(x: x + w / 2 - d / 2, y: h + 1)
+            case .pointer:
+                let th = max(5, h * 0.36)
+                PointerShape().fill(c).frame(width: th * 1.5, height: th)
+                    .offset(x: x + w / 2 - th * 0.75, y: -th - 1)
+            case .highlight:
+                RoundedRectangle(cornerRadius: 3).fill(c.opacity(0.32))
+                    .frame(width: w + 4, height: h).offset(x: x - 2, y: 0)
+            case .box:
+                RoundedRectangle(cornerRadius: 5).strokeBorder(c, lineWidth: max(1.5, wt * 0.6))
+                    .frame(width: w + 6, height: h + 6).offset(x: x - 3, y: -3)
+            }
         }
     }
+}
+
+/// A triangle pointing down, for the Pointer mark's preview.
+private struct PointerShape: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.minX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+            p.closeSubpath()
+        }
+    }
+
 }
