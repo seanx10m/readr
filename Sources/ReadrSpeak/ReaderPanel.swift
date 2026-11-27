@@ -29,6 +29,7 @@ enum ReaderTheme {
     static let gray80  = c(74, 76, 85)      // secondary controls
     static let gray100 = c(42, 44, 53)      // spoken text, headings
     static let teal10  = c(215, 239, 246)   // current-word fill
+    static let alert   = c(184, 58, 48)     // a read that failed
     static let teal70  = c(26, 127, 147)    // primary control, active toggle, current-word rule
 
     /// Use Inter when installed, otherwise use the system font.
@@ -93,16 +94,26 @@ final class KeyablePanel: NSPanel {
 // MARK: - Panel
 
 @MainActor
-final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate {
+final class ReaderPanel: NSObject, NSWindowDelegate {
     private static let fullMinSize = NSSize(width: 580, height: 184)
     private static let compactSize = NSSize(width: 372, height: 48)
 
-    private let synth = AVSpeechSynthesizer()
+    private let apple = AppleSpeechEngine()
+    private let remote = RemoteSpeechEngine()
+    private var activeEngine: SpeechEngine?
+    /// The user chose the Apple voice after a remote failure: it holds for this read only.
+    private var forceApple = false
+    private var phase: SpeechPhase = .idle
     private var panel: KeyablePanel?
     private var fullView: NSView!
     private var compactView: NSView!
     private var textView: ClickableTextView!
     private var caption: NSTextField!
+    private var statusRow: NSStackView!
+    private var statusWidthZero: NSLayoutConstraint!
+    private var generating: GeneratingIndicator!
+    private var errorLabel: NSTextField!
+    private var fallbackButton: NSButton!
     private var voiceChip: NSButton!
     // Controls that exist in both modes, kept in sync.
     private var pauseButtons: [NSButton] = []
@@ -115,19 +126,31 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     private var sentenceStarts: [Int] = [0]
     private var words: [ReadAlong.Word] = []
     private var readAlongSource: ReadAlong.Source = .other
-    /// The utterance being spoken. Callbacks from any other (cancelled) utterance are ignored.
-    private var current: AVSpeechUtterance?
-    private var baseOffset = 0      // where `current` starts within `text`
+    /// A read is in progress (speaking, paused, or waiting on audio).
+    private var reading = false
     private var spokenIndex = 0     // start of the word being spoken, within `text`
     private var isPaused = false
     private var closeWork: DispatchWorkItem?
 
     /// True while the panel is on screen and has not finished reading.
-    var isReading: Bool { panel?.isVisible == true && current != nil }
+    var isReading: Bool { panel?.isVisible == true && reading }
 
     override init() {
         super.init()
-        synth.delegate = self
+        for engine in [apple as SpeechEngine, remote] {
+            engine.onWord = { [weak self, weak engine] r in
+                guard let self, let engine, self.activeEngine === engine else { return }
+                self.handleWord(r)
+            }
+            engine.onFinished = { [weak self, weak engine] in
+                guard let self, let engine, self.activeEngine === engine else { return }
+                self.finished()
+            }
+            engine.onPhase = { [weak self, weak engine] p in
+                guard let self, let engine, self.activeEngine === engine else { return }
+                self.applyPhase(p)
+            }
+        }
     }
 
     // MARK: Public
@@ -137,6 +160,20 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     /// ranges index `raw` as-is, so inline Markdown is not stripped.
     func present(_ raw: String, title: String, source: String?,
                  words: [ReadAlong.Word] = [], readAlong: ReadAlong.Source = .other) {
+        load(raw, title: title, source: source, words: words, readAlong: readAlong)
+        panel?.orderFrontRegardless()
+
+        forceApple = false
+        styleVoiceChip()
+        DebugLog.write("speak", "present: \(ns.length) chars, \(words.count) placed words, source \(readAlong), voice \(Voices.resolve(SpeakSettings.voice)?.name ?? "nil")")
+        ReadAlong.shared.begin(text: text, words: words, source: readAlong)
+        speak(from: 0)
+    }
+
+    /// Fills the panel with `raw`, laid out in the current mode, without showing it or
+    /// speaking. `present` shows it next; snapshot tests render it as is.
+    func load(_ raw: String, title: String, source: String?,
+              words: [ReadAlong.Word] = [], readAlong: ReadAlong.Source = .other) {
         closeWork?.cancel()
         if words.isEmpty {
             let parsed = parseInline(raw)
@@ -157,18 +194,19 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
         textView.scroll(.zero)
         styleControls()
         applyMode()
-        panel?.orderFrontRegardless()
-
-        DebugLog.write("speak", "present: \(ns.length) chars, \(words.count) placed words, source \(readAlong), voice \(Voices.resolve(SpeakSettings.voice)?.name ?? "nil")")
-        ReadAlong.shared.begin(text: text, words: words, source: readAlong)
-        speak(from: 0)
     }
 
+    /// The view the panel shows in the current mode (full or compact).
+    var contentView: NSView? { panel?.contentView }
+
     func stop() {
-        DebugLog.write("speak", "stop (was reading: \(current != nil))\n  " + Thread.callStackSymbols.prefix(10).joined(separator: "\n  "))
+        DebugLog.write("speak", "stop (was reading: \(reading))\n  " + Thread.callStackSymbols.prefix(10).joined(separator: "\n  "))
         closeWork?.cancel()
-        current = nil
-        synth.stopSpeaking(at: .immediate)
+        reading = false
+        apple.stop()
+        remote.stop()
+        activeEngine = nil
+        applyPhase(.idle)
         ReadAlong.shared.end()
         panel?.orderOut(nil)
     }
@@ -177,11 +215,13 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
 
     private func speak(from start: Int) {
         closeWork?.cancel()
-        baseOffset = max(0, min(start, ns.length))
+        let baseOffset = max(0, min(start, ns.length))
         spokenIndex = baseOffset
         if isPaused { isPaused = false; applyPauseStyle() }
-        current = nil                       // the cancel below must not count as finishing
-        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+        reading = false                     // the engine switch below must not count as finishing
+        let engine: SpeechEngine = forceApple || !SpeakSettings.provider().isRemote ? apple : remote
+        if let old = activeEngine, old !== engine { old.stop() }
+        activeEngine = engine
         paint(upTo: baseOffset, word: nil)
         guard baseOffset < ns.length else { finished(); return }
 
@@ -191,14 +231,10 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
         }
         ReadAlong.shared.resume()
 
-        let u = AVSpeechUtterance(string: ns.substring(from: baseOffset))
-        u.voice = Voices.resolve(SpeakSettings.voice)
-        u.rate = min(max(AVSpeechUtteranceDefaultSpeechRate * Float(SpeakSettings.rate),
-                         AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
-        current = u
+        reading = true
         wordCount = 0
-        DebugLog.write("speak", "speak from \(baseOffset) of \(ns.length), rate \(u.rate)")
-        synth.speak(u)
+        applyPhase(.idle)
+        engine.speak(ns, from: baseOffset)
     }
 
     private var wordCount = 0
@@ -207,7 +243,8 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     /// user restarts from a word first.
     private func finished() {
         DebugLog.write("speak", "finished after \(wordCount) words, at \(spokenIndex) of \(ns.length)")
-        current = nil
+        reading = false
+        applyPhase(.idle)
         paint(upTo: ns.length, word: nil)
         ReadAlong.shared.end()
         let work = DispatchWorkItem { [weak self] in
@@ -238,55 +275,13 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
         ts.endEditing()
     }
 
-    private func willSpeak(_ r: NSRange, of id: ObjectIdentifier) {
-        guard let current, ObjectIdentifier(current) == id else { return }
-        let word = NSRange(location: r.location + baseOffset, length: r.length)
+    private func handleWord(_ word: NSRange) {
+        guard reading else { return }
         spokenIndex = word.location
         wordCount += 1
-        if wordCount <= 3 || wordCount % 10 == 0 {
-            DebugLog.write("speak", "word \(wordCount) at \(word.location)")
-        }
         paint(upTo: NSMaxRange(word), word: word)
         textView.scrollRangeToVisible(word)
         ReadAlong.shared.spoke(range: word)
-    }
-
-    private func didEnd(_ id: ObjectIdentifier) {
-        guard let current, ObjectIdentifier(current) == id else { return }
-        finished()
-    }
-
-    // AVSpeechSynthesizer calls its delegate on the main thread in practice, but does not
-    // promise it, so hop when needed. Utterances are matched by identity, never captured.
-    nonisolated private func onMain(_ body: @escaping @MainActor (ReaderPanel) -> Void) {
-        if Thread.isMainThread {
-            MainActor.assumeIsolated { body(self) }
-        } else {
-            DispatchQueue.main.async { MainActor.assumeIsolated { body(self) } }
-        }
-    }
-
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange,
-                                       utterance u: AVSpeechUtterance) {
-        let id = ObjectIdentifier(u)
-        onMain { $0.willSpeak(r, of: id) }
-    }
-
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        let id = ObjectIdentifier(u)
-        onMain { panel in
-            let isCurrent = panel.current.map { ObjectIdentifier($0) == id } ?? false
-            DebugLog.write("speak", "didFinish (current: \(isCurrent))")
-            panel.didEnd(id)
-        }
-    }
-
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
-        let id = ObjectIdentifier(u)
-        onMain { panel in
-            let isCurrent = panel.current.map { ObjectIdentifier($0) == id } ?? false
-            DebugLog.write("speak", "didCancel (current: \(isCurrent))")
-        }
     }
 
     // MARK: Sentences
@@ -317,12 +312,13 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     // MARK: Controls
 
     @objc private func togglePause() {
-        guard current != nil else { return }
+        if case .failed = phase { useAppleVoice(); return }
+        guard reading else { return }
         if isPaused {
-            synth.continueSpeaking()
+            activeEngine?.resume()
             ReadAlong.shared.resume()
         } else {
-            synth.pauseSpeaking(at: .word)
+            activeEngine?.pause()
             ReadAlong.shared.pause()
         }
         isPaused.toggle()
@@ -358,7 +354,7 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
 
     /// Re-speak from the current word, so a speed or voice change applies immediately.
     private func respeakIfReading() {
-        if current != nil { speak(from: spokenIndex) }
+        if reading { speak(from: spokenIndex) }
     }
 
     @objc private func showSpeedMenu(_ sender: NSButton) {
@@ -383,6 +379,20 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     @objc private func showVoiceMenu(_ sender: NSButton) {
         let menu = NSMenu()
         menu.font = ReaderTheme.font(12, "Regular", system: .regular)
+        if let r = remoteSettings {
+            let current = NSMenuItem(title: "\(r.voice) - \(r.provider.label)", action: nil, keyEquivalent: "")
+            current.state = .on
+            menu.addItem(current)
+            menu.addItem(.separator())
+            let apple = NSMenuItem(title: "Read with the Apple voice", action: #selector(useAppleVoice), keyEquivalent: "")
+            apple.target = self
+            menu.addItem(apple)
+            let settings = NSMenuItem(title: "Voice settings\u{2026}", action: #selector(openSettings), keyEquivalent: "")
+            settings.target = self
+            menu.addItem(settings)
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+            return
+        }
         let auto = NSMenuItem(title: "Auto (best available)", action: #selector(pickVoice(_:)), keyEquivalent: "")
         auto.target = self
         auto.representedObject = Voices.autoID
@@ -402,6 +412,10 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func openSettings() {
+        if let url = URL(string: "readr://settings") { NSWorkspace.shared.open(url) }
     }
 
     @objc private func pickVoice(_ sender: NSMenuItem) {
@@ -502,9 +516,69 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     private func applyPauseStyle() {
         for b in pauseButtons {
             let big = b.tag == 1
-            b.image = symbol(isPaused ? "play.fill" : "pause.fill", big ? 24 : 18, .medium)
-            b.toolTip = isPaused ? "Resume (Space)" : "Pause (Space)"
+            let pt: CGFloat = big ? 24 : 18
+            b.layer?.removeAnimation(forKey: "wait")
+            b.contentTintColor = ReaderTheme.teal70
+            switch phase {
+            case .failed(let message):
+                b.image = symbol(big ? "play.fill" : "exclamationmark.triangle.fill", pt, .medium)
+                b.contentTintColor = big ? ReaderTheme.teal70 : ReaderTheme.alert
+                b.toolTip = "\(message). Read with the Apple voice (Space)"
+            case .generating(let buffering) where !big:
+                // Compact mode has no header: the pause button itself says the voice is loading.
+                b.image = symbol("ellipsis", pt, .semibold)
+                b.toolTip = buffering ? "Buffering\u{2026}" : "Generating voice\u{2026}"
+                b.wantsLayer = true
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = 1.0
+                pulse.toValue = 0.3
+                pulse.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.8 : 0.6
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                b.layer?.add(pulse, forKey: "wait")
+            default:
+                b.image = symbol(isPaused ? "play.fill" : "pause.fill", pt, .medium)
+                b.toolTip = isPaused ? "Resume (Space)" : "Pause (Space)"
+            }
         }
+    }
+
+    /// Shows what the engine is doing: the loading state while audio is being made, or
+    /// the one-line error and the Apple-voice fallback.
+    private func applyPhase(_ p: SpeechPhase) {
+        let was = phase
+        phase = p
+        guard statusRow != nil else { return }
+        generating.isHidden = true
+        errorLabel.isHidden = true
+        fallbackButton.isHidden = true
+        generating.stop()
+        switch p {
+        case let .generating(buffering):
+            generating.isHidden = false
+            generating.start(buffering ? "Buffering\u{2026}" : "Generating voice\u{2026}")
+        case let .failed(message):
+            errorLabel.stringValue = message
+            errorLabel.toolTip = message
+            errorLabel.isHidden = false
+            fallbackButton.isHidden = false
+            if SpeakSettings.compact, was != p {
+                Toast.show("\(message) - click the warning to use the Apple voice", success: false, duration: 4)
+            }
+        default: break
+        }
+        let showing = !(generating.isHidden && errorLabel.isHidden)
+        statusRow.isHidden = !showing
+        statusWidthZero.isActive = !showing
+        applyPauseStyle()
+    }
+
+    /// After a failed remote read: carry on from the current word with the Apple voice.
+    @objc private func useAppleVoice() {
+        forceApple = true
+        styleVoiceChip()
+        DebugLog.write("speak", "falling back to the Apple voice from \(spokenIndex)")
+        speak(from: spokenIndex)
     }
 
     private func styleSpeedChips() {
@@ -515,7 +589,22 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
         }
     }
 
+    /// The remote voice in use, or nil when this read is on the Apple voice.
+    private var remoteSettings: ProviderSettings? {
+        let p = SpeakSettings.provider()
+        guard p.isRemote, !forceApple else { return nil }
+        return ProviderSettings(provider: p, baseURL: "", apiKey: "", model: SpeakSettings.model(for: p),
+                                voice: SpeakSettings.remoteVoice(for: p), speed: 1)
+    }
+
     private func styleVoiceChip() {
+        if let r = remoteSettings {
+            voiceChip?.attributedTitle = NSAttributedString(string: " \(r.voice) ", attributes: [
+                .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.gray80,
+            ])
+            voiceChip?.toolTip = "Voice: \(r.voice) on \(r.provider.label) (\(r.model))"
+            return
+        }
         let name = Voices.resolve(SpeakSettings.voice)?.name ?? "System voice"
         voiceChip?.attributedTitle = NSAttributedString(string: " " + name + " ", attributes: [
             .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.gray80,
@@ -640,14 +729,11 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     private func buildFullView() -> NSView {
         let root = surface(radius: 4)
 
-        // Header: reading symbol and caption.
+        // Header: Readr mark and caption.
         let header = tintedBar()
         root.addSubview(header)
 
-        let icon = NSImageView()
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.image = symbol("waveform", 16, .medium)
-        icon.imageScaling = .scaleProportionallyUpOrDown
+        let icon = readrMark(side: Self.headerMark)
         header.addSubview(icon)
 
         caption = NSTextField(labelWithString: "")
@@ -658,6 +744,32 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
 
         let headRule = rule()
         header.addSubview(headRule)
+
+        // Status, right of the caption: the loading state, or a failed read and its way out.
+        generating = GeneratingIndicator()
+        errorLabel = NSTextField(labelWithString: "")
+        errorLabel.font = ReaderTheme.font(12, "Medium", system: .medium)
+        errorLabel.textColor = ReaderTheme.alert
+        errorLabel.lineBreakMode = .byTruncatingTail
+        errorLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        fallbackButton = NSButton(title: "", target: self, action: #selector(useAppleVoice))
+        fallbackButton.isBordered = false
+        fallbackButton.attributedTitle = NSAttributedString(string: "Use Apple voice", attributes: [
+            .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.teal70,
+        ])
+        fallbackButton.toolTip = "Read the rest with the Apple voice"
+        statusRow = NSStackView(views: [generating, errorLabel, fallbackButton])
+        statusRow.translatesAutoresizingMaskIntoConstraints = false
+        statusRow.orientation = .horizontal
+        statusRow.alignment = .centerY
+        statusRow.spacing = 10
+        statusRow.isHidden = true
+        generating.isHidden = true
+        errorLabel.isHidden = true
+        fallbackButton.isHidden = true
+        header.addSubview(statusRow)
+        statusWidthZero = statusRow.widthAnchor.constraint(equalToConstant: 0)
+        statusWidthZero.isActive = true
 
         // Footer: voice (left) · transport (center) · underline + compact (right).
         let bar = tintedBar()
@@ -711,7 +823,8 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
         tv.isEditable = false
         tv.isSelectable = false
         tv.drawsBackground = false
-        tv.textContainerInset = NSSize(width: 4, height: 6)
+        tv.textContainerInset = NSSize(width: 0, height: 6)
+        tv.textContainer?.lineFragmentPadding = 0   // text starts on the gutter, under the mark
         tv.autoresizingMask = [.width]
         tv.textContainer?.widthTracksTextView = true
         tv.onClickIndex = { [weak self] idx in self?.startFromClick(idx) }
@@ -730,14 +843,16 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: 46),
 
-            icon.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
+            // The icon art has a transparent margin; this puts its tile on the gutter.
+            icon.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Self.gutter - Self.markInset(Self.headerMark)),
             icon.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 28),
-            icon.heightAnchor.constraint(equalToConstant: 28),
 
-            caption.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            caption.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8 - Self.markInset(Self.headerMark)),
             caption.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            caption.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor, constant: -14),
+            caption.trailingAnchor.constraint(lessThanOrEqualTo: statusRow.leadingAnchor, constant: -14),
+            statusRow.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -Self.gutter),
+            statusRow.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            statusRow.leadingAnchor.constraint(greaterThanOrEqualTo: icon.trailingAnchor, constant: 120),
 
             headRule.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             headRule.trailingAnchor.constraint(equalTo: header.trailingAnchor),
@@ -757,7 +872,7 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
             cluster.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             cluster.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
 
-            voiceChip.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12),
+            voiceChip.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: Self.gutter - 1.5),   // the chip pads its glyph by 1.5pt
             voiceChip.centerYAnchor.constraint(equalTo: pause.centerYAnchor),
             voiceChip.trailingAnchor.constraint(lessThanOrEqualTo: cluster.leadingAnchor, constant: -12),
 
@@ -767,8 +882,8 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
 
             scroll.topAnchor.constraint(equalTo: header.bottomAnchor),
             scroll.bottomAnchor.constraint(equalTo: bar.topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Self.gutter),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Self.gutter),
 
             grip.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -5),
             grip.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -5),
@@ -782,10 +897,7 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
     private func buildCompactView() -> NSView {
         let root = surface(radius: 10)
 
-        let icon = NSImageView()
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.image = symbol("waveform", 14, .medium)
-        icon.imageScaling = .scaleProportionallyUpOrDown
+        let icon = readrMark(side: Self.compactMark)
         icon.toolTip = "Readr - drag to move"
 
         let back = ghost("backward.fill", 13, #selector(previousSentence), "Previous sentence")
@@ -813,12 +925,31 @@ final class ReaderPanel: NSObject, AVSpeechSynthesizerDelegate, NSWindowDelegate
         root.addSubview(row)
 
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 22),
-            icon.heightAnchor.constraint(equalToConstant: 22),
             row.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             row.centerYAnchor.constraint(equalTo: root.centerYAnchor),
         ])
         return root
+    }
+
+    /// Left edge shared by the header mark, the text and the voice chip.
+    private static let gutter: CGFloat = 16
+    private static let headerMark: CGFloat = 26
+    private static let compactMark: CGFloat = 22
+
+    /// The app icon's tile fills 84% of its canvas (see scripts/create_icon.swift);
+    /// this is the transparent margin on each side at `side` points.
+    private static func markInset(_ side: CGFloat) -> CGFloat { (side * 0.08).rounded() }
+
+    /// The Readr mark: the app icon itself, so the panel, Dock and Finder agree.
+    private func readrMark(side: CGFloat) -> NSImageView {
+        let v = NSImageView()
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.image = NSApp.applicationIconImage
+        v.imageScaling = .scaleProportionallyUpOrDown
+        v.setAccessibilityLabel("Readr")
+        v.widthAnchor.constraint(equalToConstant: side).isActive = true
+        v.heightAnchor.constraint(equalToConstant: side).isActive = true
+        return v
     }
 
     private func tintedBar() -> NSView {

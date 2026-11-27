@@ -5,7 +5,8 @@ A macOS menu-bar app that helps you read any text, in any app.
 - **Speak** reads text aloud in a floating karaoke panel that highlights each word as it is spoken.
 - **Pacer** puts a thin underline under the words as you move, like a finger guiding your eyes.
 
-Everything runs on device: Apple's speech voices, and Vision for OCR.
+Everything runs on device by default: Apple's speech voices, and Vision for OCR.
+Speak can optionally send text to a voice server you choose.
 
 ## Speak
 
@@ -23,6 +24,21 @@ The most natural voices Readr can use are the free Premium ones.
 To get them, go to System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, and download Ava (Premium) or Zoe (Premium).
 "Auto" then picks the best one you have.
 Personal Voices are listed too, but they're only used when you pick one by name.
+
+**Voice providers.**
+Speak can use a better voice than Apple's.
+Pick a provider in Settings, on the Speak tab.
+Apple is the default and runs on your Mac.
+OpenAI and Custom server send the text you read to that server and play back the audio it returns.
+Both speak through an OpenAI-compatible `POST {base}/v1/audio/speech` endpoint (JSON `model`, `input`, `voice`, `speed`, `response_format: "wav"`).
+The base URL is prefilled per provider, and Custom server starts at `http://100.86.228.89:8765`.
+The API key is kept in the macOS Keychain, never in preferences or logs.
+Servers that list `GET {base}/v1/voices` get a voice picker, and the Test button speaks a sentence and shows how long the audio took to arrive.
+If the server also answers `POST {base}/v1/audio/speech_with_timestamps`, Readr uses its word timings for the highlight.
+Readr checks that once per base URL and remembers it, and without timings it estimates them from the clip length.
+Text is cut into sentence chunks, and the next chunk is fetched while the current one plays, so the first audio comes quickly.
+While audio is being made the panel shows "Generating voice..." with pulsing dots, and with Reduce Motion on the dots fade in place instead.
+If the server fails (network, a rejected key, a timeout), the panel shows one line saying why and offers "Use Apple voice" for the rest of that read.
 
 **Selected text in any app.** Readr first asks the app through Accessibility.
 Apps that don't answer that way, like Chrome or Slack, get a quick Cmd+C instead, and Readr puts your clipboard back afterward.
@@ -99,7 +115,8 @@ To add a feature, conform to `ReadrFeature` and add it to the list in `AppDelega
 
 ## Privacy
 
-Speech and OCR run on your Mac. Readr has no analytics, accounts, or network service.
+Speech and OCR run on your Mac. Readr has no analytics or accounts.
+The only network traffic is the text you read, sent to the voice server you choose when Speak's provider is OpenAI or Custom server.
 Diagnostic logs contain event metadata, not the words you read, and are stored at
 `~/Library/Logs/Readr/readr.log`. Review logs before attaching them to a bug report.
 

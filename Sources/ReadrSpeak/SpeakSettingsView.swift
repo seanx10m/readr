@@ -8,11 +8,14 @@ struct SpeakSettingsView: View {
     @AppStorage(SpeakSettings.voiceKey) private var voice = Voices.autoID
     @AppStorage(SpeakSettings.rateKey) private var rate = 1.0
     @State private var options = Voices.options()
+    @StateObject private var provider = ProviderEditor()
 
     private var hasNaturalVoice: Bool { options.contains { $0.tier >= .enhanced } }
 
     var body: some View {
         Form {
+            providerSection
+
             Section {
                 Picker("Voice", selection: $voice) {
                     Text("Auto (best available)").tag(Voices.autoID)
@@ -33,7 +36,7 @@ struct SpeakSettingsView: View {
                     }
                 }
             } header: {
-                Text("Voice")
+                Text("Apple voice")
             } footer: {
                 Text(hasNaturalVoice
                      ? "Apps can't use Siri voices. Premium voices are the closest match."
@@ -64,6 +67,68 @@ struct SpeakSettingsView: View {
         .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
             options = Voices.options()
+        }
+    }
+
+    // MARK: Provider
+
+    @ViewBuilder private var providerSection: some View {
+        Section {
+            Picker("Provider", selection: $provider.provider) {
+                ForEach(SpeechProvider.allCases) { Text($0.label).tag($0) }
+            }
+            if provider.provider.isRemote {
+                TextField("Base URL", text: $provider.baseURL, prompt: Text(provider.provider.defaultBaseURL))
+                    .textContentType(.URL)
+                    .autocorrectionDisabled()
+                SecureField("API key", text: $provider.apiKey,
+                            prompt: Text(provider.provider == .openai ? "Required" : "Optional"))
+                TextField("Model", text: $provider.model, prompt: Text(provider.provider.defaultModel))
+                    .autocorrectionDisabled()
+                if provider.pickerVoices.isEmpty {
+                    TextField("Voice", text: $provider.voice, prompt: Text(provider.provider.defaultVoice))
+                        .autocorrectionDisabled()
+                } else {
+                    Picker("Voice", selection: $provider.voice) {
+                        ForEach(provider.pickerVoices, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button("Test") { provider.test() }
+                        .disabled(provider.testState == .running)
+                    switch provider.testState {
+                    case .idle: EmptyView()
+                    case .running:
+                        ProgressView().controlSize(.small)
+                        Text("Generating\u{2026}").foregroundStyle(.secondary)
+                    case let .done(text):
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text(text).foregroundStyle(.secondary)
+                    case let .failed(text):
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Text(text).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                }
+            }
+        } header: {
+            Text("Voice provider")
+        } footer: {
+            Text(providerFooter).foregroundStyle(.secondary)
+        }
+        .task(id: "\(provider.provider.rawValue)|\(provider.baseURL)|\(provider.apiKey)") {
+            await provider.refreshVoices()
+        }
+    }
+
+    private var providerFooter: String {
+        switch provider.provider {
+        case .apple:
+            return "Apple voices run on your Mac. Pick OpenAI or a custom server for a more natural voice."
+        case .openai:
+            return "Your text is sent to OpenAI to be spoken. The key is kept in your Keychain."
+        case .custom:
+            return "Any server with an OpenAI-compatible /v1/audio/speech endpoint. Your text is sent to it. The key, if any, is kept in your Keychain."
         }
     }
 }

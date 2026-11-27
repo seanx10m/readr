@@ -199,8 +199,10 @@ public final class SpeakFeature: ReadrFeature {
     }
 
     private func previewVoice() {
-        let name = Voices.resolve(SpeakSettings.voice)?.name ?? "the system voice"
+        let provider = SpeakSettings.provider()
+        let name = provider.isRemote ? SpeakSettings.remoteVoice(for: provider)
+                                     : Voices.resolve(SpeakSettings.voice)?.name ?? "the system voice"
         speak("Hi, I'm \(name). This is how I'll sound when I read to you. Click any word to jump to it.",
-              title: "Voice preview", source: Voices.displayName(SpeakSettings.voice))
+              title: "Voice preview", source: provider.isRemote ? provider.label : Voices.displayName(SpeakSettings.voice))
     }
 }

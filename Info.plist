@@ -39,5 +39,10 @@
     <string>Readr can read text aloud in your Personal Voice.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Readr reads the text inside the screen region you pick, and finds the words under your pointer for the pacer.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
 </dict>
 </plist>
