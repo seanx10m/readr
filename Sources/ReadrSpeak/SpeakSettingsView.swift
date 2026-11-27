@@ -7,6 +7,7 @@ struct SpeakSettingsView: View {
 
     @AppStorage(SpeakSettings.voiceKey) private var voice = Voices.autoID
     @AppStorage(SpeakSettings.rateKey) private var rate = 1.0
+    @AppStorage(SpeakSettings.swishKey) private var swish = true
     @State private var options = Voices.options()
     @StateObject private var provider = ProviderEditor()
 
@@ -60,6 +61,12 @@ struct SpeakSettingsView: View {
                         ? "Apps can't use Siri voices. Premium voices are the closest match."
                         : "No Premium voices are installed. Click Download Better Voices, then System Voice, then Manage Voices, and get Ava or Zoe (Premium)."))
                     .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Play a swish before reading", isOn: $swish)
+            } footer: {
+                Text("A short whoosh so you notice Readr is about to speak.").foregroundStyle(.secondary)
             }
 
             Section {
