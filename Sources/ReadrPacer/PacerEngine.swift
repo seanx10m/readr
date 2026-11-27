@@ -49,6 +49,8 @@ public enum PacerMark: String, CaseIterable, Sendable {
     case highlight
     /// An outline around the words.
     case box
+    /// A slim screwdriver above and to the right, tip down at the words at 45 degrees.
+    case driver
 
     public var label: String {
         switch self {
@@ -57,6 +59,7 @@ public enum PacerMark: String, CaseIterable, Sendable {
         case .dot: "Dot"
         case .highlight: "Highlight"
         case .box: "Box"
+        case .driver: "Driver"
         }
     }
 }

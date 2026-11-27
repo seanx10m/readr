@@ -102,6 +102,11 @@ final class UnderlineRenderer {
         case .box:
             let p = max(3, weight)
             return CGRect(x: x - p, y: top - p, width: max(4, width + p * 2), height: h + p * 2)
+        case .driver:
+            // Square frame; the tip sits at its bottom-left corner, just above the word.
+            let side = DriverArt.side(lineHeight: h)
+            let pad = DriverArt.pad(lineHeight: h)
+            return CGRect(x: cx - pad, y: top - side + pad - 1, width: side, height: side)
         }
     }
 
@@ -114,6 +119,8 @@ final class UnderlineRenderer {
         layer.strokeColor = nil
         layer.lineWidth = 0
         layer.fillColor = color.cgColor
+        layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        layer.shadowOpacity = 0
         switch mark {
         case .underline:
             path.addRoundedRect(in: r, cornerWidth: min(weight / 2, r.width / 2), cornerHeight: min(weight / 2, r.height / 2))
@@ -137,6 +144,9 @@ final class UnderlineRenderer {
             layer.lineWidth = lw
             let c = min(5, r.height / 3)
             path.addRoundedRect(in: r.insetBy(dx: lw / 2, dy: lw / 2), cornerWidth: c, cornerHeight: c)
+        case .driver:
+            layer.fillColor = nil
+            DriverArt.install(in: layer, side: size.width, accent: color)
         }
         layer.path = path
     }

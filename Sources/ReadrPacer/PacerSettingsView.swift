@@ -169,7 +169,8 @@ struct PacerSettingsView: View {
                 .padding(.horizontal, 4).padding(.vertical, 2)
                 .background(previewLine)
                 .overlay(alignment: .bottomLeading) { previewBar }
-                .padding(.vertical, 14)
+                .padding(.top, mark == PacerMark.driver.rawValue ? 44 : 14)
+                .padding(.bottom, 14)
         }
     }
 
@@ -207,6 +208,10 @@ struct PacerSettingsView: View {
             case .box:
                 RoundedRectangle(cornerRadius: 5).strokeBorder(c, lineWidth: max(1.5, wt * 0.6))
                     .frame(width: w + 6, height: h + 6).offset(x: x - 3, y: -3)
+            case .driver:
+                let side = DriverArt.side(lineHeight: h), pad = DriverArt.pad(lineHeight: h)
+                Image(nsImage: DriverArt.image(side: side, accent: NSColor(hex: color)))
+                    .offset(x: x + w / 2 - pad, y: -side + pad - 1)
             }
         }
     }

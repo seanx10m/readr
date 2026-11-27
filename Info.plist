@@ -2,47 +2,47 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>
-    <string>Readr</string>
-    <key>CFBundleDisplayName</key>
-    <string>Readr</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.seanmuse.readr</string>
-    <key>CFBundleExecutable</key>
-    <string>Readr</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>15.0</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLName</key>
-            <string>com.seanmuse.readr</string>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>readr</string>
-            </array>
-        </dict>
-    </array>
-    <key>NSPersonalVoiceUsageDescription</key>
-    <string>Readr can read text aloud in your Personal Voice.</string>
-    <key>NSScreenCaptureUsageDescription</key>
-    <string>Readr reads the text inside the screen region you pick, and finds the words under your pointer for the pacer.</string>
-    <key>NSAppTransportSecurity</key>
-    <dict>
-        <key>NSAllowsArbitraryLoads</key>
-        <true/>
-    </dict>
+	<key>CFBundleDisplayName</key>
+	<string>Readr</string>
+	<key>CFBundleExecutable</key>
+	<string>Readr</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.seanmuse.readr</string>
+	<key>CFBundleName</key>
+	<string>Readr</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.seanmuse.readr</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>readr</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPersonalVoiceUsageDescription</key>
+	<string>Readr can read text aloud in your Personal Voice.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Readr reads the text inside the screen region you pick, and finds the words under your pointer for the pacer.</string>
 </dict>
 </plist>

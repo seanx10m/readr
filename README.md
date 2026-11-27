@@ -55,7 +55,7 @@ Nothing moves on its own.
 - **Line return:** at the end of a line, swing back left and the guide drops to the next line. A quick flick left from mid-line does the same.
 - **Latch:** double-tap the key to keep the guide on without holding it.
 - **Dismiss:** pressing the key again, or Esc, always takes the guide down and gives the pointer back, latched or not.
-- **Mark:** Underline, Pointer (a small triangle above the words), Dot, Highlight, or Box.
+- **Mark:** Underline, Pointer (a small triangle above the words), Dot, Highlight, Box, or Driver (a slim screwdriver pointing down at the word from the upper right).
 - **Guide:** Underline (just the bar), Band (a soft tint across the whole line, like a reading ruler), or Spotlight (everything but the current line is dimmed). See `docs/research/2026-11-24-visual-pacer-styles.md` for why these three.
 - **Any app:** text is found by on-device OCR of a band around the pointer, so it works in browsers, PDFs and Electron apps too.
 
