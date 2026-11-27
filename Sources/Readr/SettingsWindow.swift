@@ -15,14 +15,32 @@ final class SettingsWindowController {
 
     func show() {
         if window == nil {
-            let host = NSHostingController(rootView: SettingsRoot(features: features))
-            let w = NSWindow(contentViewController: host)
-            w.title = "Readr Settings"
+            // Toolbar tabs, like the settings of Apple's own apps: an icon and a label per
+            // pane in the title bar, and the window title follows the selected pane.
+            let tabs = NSTabViewController()
+            tabs.tabStyle = .toolbar
+            tabs.transitionOptions = [.crossfade, .allowUserInteraction]
+            tabs.canPropagateSelectedChildViewControllerTitle = true
+            let panes: [(String, String, AnyView)] =
+                [("General", "gearshape", AnyView(GeneralSettingsView(features: features)))]
+                + features.map { ($0.title, $0.symbol, $0.settingsView()) }
+            for (title, symbol, view) in panes {
+                let host = NSHostingController(rootView: view.frame(minWidth: 520, minHeight: 420))
+                host.sizingOptions = []   // every pane keeps the window's size; no jumping
+                host.title = title
+                let item = NSTabViewItem(viewController: host)
+                item.label = title
+                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+                tabs.addTabViewItem(item)
+            }
+            let w = NSWindow(contentViewController: tabs)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            w.toolbarStyle = .preference
             w.setContentSize(NSSize(width: 600, height: 620))
             w.contentMinSize = NSSize(width: 520, height: 420)
             w.isReleasedWhenClosed = false
-            w.center()
+            w.setFrameAutosaveName("ReadrSettings")
+            if !w.setFrameUsingName("ReadrSettings") { w.center() }
             window = w
         }
         NSApp.activate()
@@ -30,22 +48,6 @@ final class SettingsWindowController {
         // macOS may refuse activation (cooperative activation: e.g. launched from a
         // background process), which would leave the window behind the active app.
         window?.orderFrontRegardless()
-    }
-}
-
-private struct SettingsRoot: View {
-    let features: [ReadrFeature]
-
-    var body: some View {
-        TabView {
-            GeneralSettingsView(features: features)
-                .tabItem { Label("General", systemImage: "gearshape") }
-            ForEach(features.indices, id: \.self) { i in
-                features[i].settingsView()
-                    .tabItem { Label(features[i].title, systemImage: features[i].symbol) }
-            }
-        }
-        .frame(minWidth: 520, minHeight: 420)
     }
 }
 

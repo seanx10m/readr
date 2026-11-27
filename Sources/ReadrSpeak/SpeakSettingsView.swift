@@ -14,6 +14,21 @@ struct SpeakSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent {
+                    Text(currentSource).foregroundStyle(.secondary)
+                } label: {
+                    Label {
+                        Text(currentVoice).font(.headline)
+                    } icon: {
+                        Image(systemName: provider.provider.isRemote ? "waveform.circle.fill" : "apple.logo")
+                            .foregroundStyle(.tint)
+                    }
+                }
+            } header: {
+                Text("Readr reads with")
+            }
+
             providerSection
 
             Section {
@@ -36,20 +51,31 @@ struct SpeakSettingsView: View {
                     }
                 }
             } header: {
-                Text("Apple voice")
+                Text(provider.provider.isRemote ? "Backup Apple voice" : "Apple voice")
             } footer: {
-                Text(hasNaturalVoice
-                     ? "Apps can't use Siri voices. Premium voices are the closest match."
-                     : "No Premium voices are installed. Click Download Better Voices, then System Voice, then Manage Voices, and get Ava or Zoe (Premium).")
+                Text((provider.provider.isRemote
+                      ? "Used only if the server fails and you click Use Apple voice in the reader. "
+                      : "")
+                     + (hasNaturalVoice
+                        ? "Apps can't use Siri voices. Premium voices are the closest match."
+                        : "No Premium voices are installed. Click Download Better Voices, then System Voice, then Manage Voices, and get Ava or Zoe (Premium)."))
                     .foregroundStyle(.secondary)
             }
 
-            Section("Speed") {
+            Section {
                 Picker("Speed", selection: $rate) {
                     ForEach(SpeakSettings.speeds, id: \.self) { Text(SpeakSettings.label(forRate: $0)).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+            } header: {
+                Text("Speed")
+            } footer: {
+                HStack {
+                    Text("1\u{00D7} is the default.").foregroundStyle(.secondary)
+                    Spacer()
+                    if rate != 1.0 { Button("Restore Default") { rate = 1.0 } }
+                }
             }
 
             Section {
@@ -67,6 +93,23 @@ struct SpeakSettingsView: View {
         .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
             options = Voices.options()
+        }
+    }
+
+    /// The voice a read uses right now, in plain words.
+    private var currentVoice: String {
+        if provider.provider.isRemote {
+            return provider.voice.isEmpty ? provider.provider.defaultVoice : provider.voice
+        }
+        if voice == Voices.autoID { return "Auto (best Apple voice)" }
+        return options.first { $0.id == voice }?.name ?? "Auto (best Apple voice)"
+    }
+
+    private var currentSource: String {
+        switch provider.provider {
+        case .apple: "Apple voice, on this Mac"
+        case .openai: "OpenAI"
+        case .custom: URL(string: provider.baseURL)?.host.map { "Custom server, \($0)" } ?? "Custom server"
         }
     }
 

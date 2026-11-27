@@ -5,19 +5,33 @@ import SwiftUI
 struct PacerSettingsView: View {
     typealias K = PacerSettings.Key
 
-    @AppStorage(K.enabled) private var enabled = true
-    @AppStorage(K.holdKey) private var holdKey = HoldKey.option.rawValue
-    @AppStorage(K.style) private var style = PacerStyle.finger.rawValue
-    @AppStorage(K.guide) private var guide = PacerGuide.underline.rawValue
-    @AppStorage(K.mark) private var mark = PacerMark.underline.rawValue
-    @AppStorage(K.pushToNextLine) private var push = true
-    @AppStorage(K.reach) private var reach = 2.2
-    @AppStorage(K.lineLock) private var lineLock = 1.6
-    @AppStorage(K.color) private var color = "#F5A524"
-    @AppStorage(K.weight) private var weight = 3.0
-    @AppStorage(K.autoLineReturn) private var autoLineReturn = true
-    @AppStorage(K.flickToNextLine) private var flick = true
-    @AppStorage(K.readAlong) private var readAlong = true
+    private static func d<T>(_ k: String) -> T { PacerSettings.defaults[k] as! T }
+
+    @AppStorage(K.enabled) private var enabled: Bool = d(K.enabled)
+    @AppStorage(K.holdKey) private var holdKey: String = d(K.holdKey)
+    @AppStorage(K.style) private var style: String = d(K.style)
+    @AppStorage(K.guide) private var guide: String = d(K.guide)
+    @AppStorage(K.mark) private var mark: String = d(K.mark)
+    @AppStorage(K.pushToNextLine) private var push: Bool = d(K.pushToNextLine)
+    @AppStorage(K.reach) private var reach: Double = d(K.reach)
+    @AppStorage(K.lineLock) private var lineLock: Double = d(K.lineLock)
+    @AppStorage(K.color) private var color: String = d(K.color)
+    @AppStorage(K.weight) private var weight: Double = d(K.weight)
+    @AppStorage(K.autoLineReturn) private var autoLineReturn: Bool = d(K.autoLineReturn)
+    @AppStorage(K.flickToNextLine) private var flick: Bool = d(K.flickToNextLine)
+    @AppStorage(K.readAlong) private var readAlong: Bool = d(K.readAlong)
+
+    /// True when every setting matches its default, so Restore Defaults has nothing to do.
+    private var allDefault: Bool {
+        let d = PacerSettings.defaults
+        let now: [String: AnyHashable] = [
+            K.enabled: enabled, K.holdKey: holdKey, K.style: style, K.guide: guide, K.mark: mark,
+            K.pushToNextLine: push, K.reach: reach, K.lineLock: lineLock, K.color: color,
+            K.weight: weight, K.autoLineReturn: autoLineReturn, K.flickToNextLine: flick,
+            K.readAlong: readAlong,
+        ]
+        return now.allSatisfy { k, v in (d[k] as? AnyHashable) == v }
+    }
 
     var body: some View {
         Form {
@@ -26,30 +40,27 @@ struct PacerSettingsView: View {
                 Picker("Hold to read", selection: $holdKey) {
                     ForEach(HoldKey.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
+            } footer: {
                 Text("Hold the key over any text and swipe. Double-tap it to keep the guide on; Esc releases.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Feel") {
-                dial("Reach", value: $reach, range: 1...4, format: "%.1f×",
+                dial("Reach", value: $reach, default: Self.d(K.reach), range: 1...4, format: "%.1f×",
                      help: "How far the guide travels for each bit of hand motion. Higher covers a line with a shorter swipe.")
-                dial("Line lock", value: $lineLock, range: 0.8...3, format: "%.1f",
+                dial("Line lock", value: $lineLock, default: Self.d(K.lineLock), range: 0.8...3, format: "%.1f",
                      help: "How firmly the guide sticks to its line. Higher means a bigger push to change lines.")
-                Toggle("Push past the end for next line", isOn: $push)
-                Text("At the end of a line, keep swiping right and the guide wraps to the start of the next line.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Auto line return", isOn: $autoLineReturn)
-                Text("At the end of a line, swing back left and the guide drops to the next line.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Flick left for next line", isOn: $flick)
-                Text("A quick flick left from mid-line jumps to the start of the next line. Turn off if it catches re-reading.")
-                    .font(.caption).foregroundStyle(.secondary)
+                toggle("Push past the end for next line", isOn: $push,
+                       help: "At the end of a line, keep swiping right and the guide wraps to the start of the next line.")
+                toggle("Auto line return", isOn: $autoLineReturn,
+                       help: "At the end of a line, swing back left and the guide drops to the next line.")
+                toggle("Flick left for next line", isOn: $flick,
+                       help: "A quick flick left from mid-line jumps to the start of the next line. Turn off if it catches re-reading.")
             }
 
             Section("Read aloud") {
-                Toggle("Underline the spoken word on screen", isOn: $readAlong)
-                Text("While Readr reads text aloud, the underline moves under each word in the app you are reading.")
-                    .font(.caption).foregroundStyle(.secondary)
+                toggle("Underline the spoken word on screen", isOn: $readAlong,
+                       help: "While Readr reads text aloud, the underline moves under each word in the app you are reading.")
             }
 
             Section("Look") {
@@ -88,26 +99,58 @@ struct PacerSettingsView: View {
             }
 
             Section {
-                Button("Reset to defaults") {
-                    let d = UserDefaults.standard
-                    PacerSettings.defaults.keys.forEach { d.removeObject(forKey: $0) }
+                HStack {
+                    Text(allDefault ? "Using the default settings." : "Some settings differ from the defaults.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Restore Defaults") {
+                        let d = UserDefaults.standard
+                        PacerSettings.defaults.keys.forEach { d.removeObject(forKey: $0) }
+                    }
+                    .disabled(allDefault)
                 }
             }
         }
         .formStyle(.grouped)
     }
 
-    private func dial(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
-                      format: String, help: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            LabeledContent(title) {
-                HStack {
-                    Slider(value: value, in: range, step: 0.1).frame(minWidth: 160)
-                    Text(String(format: format, value.wrappedValue))
-                        .monospacedDigit().frame(width: 40, alignment: .trailing)
+    private func toggle(_ title: String, isOn: Binding<Bool>, help: String) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title)
+            Text(help)
+        }
+    }
+
+    /// A slider with a tick at its default and, once moved off it, a button to go back.
+    private func dial(_ title: String, value: Binding<Double>, default def: Double,
+                      range: ClosedRange<Double>, format: String, help: String) -> some View {
+        let isDefault = abs(value.wrappedValue - def) < 0.05
+        return LabeledContent {
+            HStack(spacing: 8) {
+                Slider(value: value, in: range, step: 0.1)
+                    .frame(minWidth: 160)
+                    .background(alignment: .bottomLeading) {
+                        GeometryReader { g in
+                            let knob: CGFloat = 20
+                            let f = (def - range.lowerBound) / (range.upperBound - range.lowerBound)
+                            Capsule().fill(.secondary)
+                                .frame(width: 2, height: 6)
+                                .offset(x: knob / 2 + (g.size.width - knob) * f - 1, y: g.size.height + 1)
+                        }
+                    }
+                Text(String(format: format, value.wrappedValue))
+                    .monospacedDigit().frame(width: 40, alignment: .trailing)
+                Button { value.wrappedValue = def } label: {
+                    Image(systemName: "arrow.counterclockwise")
                 }
+                .buttonStyle(.borderless)
+                .help("Back to the default, \(String(format: format, def))")
+                .opacity(isDefault ? 0 : 1)
+                .disabled(isDefault)
             }
-            Text(help).font(.caption).foregroundStyle(.secondary)
+        } label: {
+            Text(title)
+            Text("\(help) Default: \(String(format: format, def)).")
         }
     }
 
