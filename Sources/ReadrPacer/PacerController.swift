@@ -330,7 +330,8 @@ final class PacerController {
         let c = engine.currentLine
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
                       glide: (appearing || !lineChanged) ? nil : 0.07,
-                      line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark)
+                      line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark,
+                      markSize: settings.markSize)
         drawnLine = u.lineIndex
     }
 }

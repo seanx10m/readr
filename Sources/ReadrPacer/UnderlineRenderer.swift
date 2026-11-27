@@ -23,7 +23,8 @@ final class UnderlineRenderer {
     /// draws the band or the spotlight around it.
     func show(x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat, colorHex: String,
               glide: TimeInterval? = nil, opacity: Float = 0.92,
-              line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline) {
+              line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline,
+              markSize: CGFloat = 1) {
         guard let overlay = Self.overlay(for: CGPoint(x: x + width / 2, y: y)) else { return }
         let appearing = !isVisible
         CATransaction.begin()
@@ -45,7 +46,7 @@ final class UnderlineRenderer {
         }
         let lineTop = line.map { overlay.canvasPoint(fromGlobal: $0.origin).y }
         let frame = Self.markFrame(mark, x: o.x, y: o.y, width: width, weight: weight,
-                                   lineTop: lineTop, lineHeight: line?.height)
+                                   lineTop: lineTop, lineHeight: line?.height, size: markSize)
         bar.frame = frame
         let key = "\(mark.rawValue) \(colorHex) \(weight) \(frame.size)"
         if key != shapeKey {
@@ -83,7 +84,7 @@ final class UnderlineRenderer {
     /// Where the mark sits, in canvas points. (x, y) is the underline's top-left; the
     /// line's top and height place the marks that sit above or around the words.
     static func markFrame(_ mark: PacerMark, x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat,
-                          lineTop: CGFloat?, lineHeight: CGFloat?) -> CGRect {
+                          lineTop: CGFloat?, lineHeight: CGFloat?, size: CGFloat = 1) -> CGRect {
         let h = lineHeight ?? max(12, weight * 5)
         let top = lineTop ?? (y - h)
         let cx = x + width / 2
@@ -91,11 +92,11 @@ final class UnderlineRenderer {
         case .underline:
             return CGRect(x: x, y: y, width: max(2, width), height: weight)
         case .dot:
-            let d = max(6, weight * 2.2)
+            let d = max(6, weight * 2.2) * size
             return CGRect(x: cx - d / 2, y: y, width: d, height: d)
         case .pointer:
             // Sized to the gap between lines, so it never covers the line above.
-            let th = max(5, h * 0.36), w = th * 1.5
+            let th = max(5, h * 0.36) * size, w = th * 1.5
             return CGRect(x: cx - w / 2, y: top - th - 1, width: w, height: th)
         case .highlight:
             return CGRect(x: x - 2, y: top - 1, width: max(4, width + 4), height: h + 2)
@@ -104,8 +105,8 @@ final class UnderlineRenderer {
             return CGRect(x: x - p, y: top - p, width: max(4, width + p * 2), height: h + p * 2)
         case .driver:
             // Square frame; the tip sits at its bottom-left corner, just above the word.
-            let side = DriverArt.side(lineHeight: h)
-            let pad = DriverArt.pad(lineHeight: h)
+            let side = DriverArt.side(lineHeight: h * size)
+            let pad = DriverArt.pad(lineHeight: h * size)
             return CGRect(x: cx - pad, y: top - side + pad - 1, width: side, height: side)
         }
     }

@@ -19,7 +19,7 @@ enum DriverArt {
     static func parts(side: CGFloat) -> [(Part, CGPath)] {
         let pad = side * 0.1
         let len = (side - pad * 2) * 2.squareRoot()
-        let handleW = max(4, len * 0.13), shaftW = max(1.6, len * 0.045)
+        let handleW = max(6, len * 0.2), shaftW = max(2.4, len * 0.07)
         let tipEnd = len * 0.08, shaftEnd = len * 0.5, ferruleEnd = len * 0.56
         // Local x runs tip (0) to handle end (len); rotate 45 degrees up-right, then flip
         // to y-down with the tip at the bottom-left corner.
@@ -33,11 +33,14 @@ enum DriverArt {
                                CGPoint(x: tipEnd, y: shaftW / 2), CGPoint(x: 0, y: shaftW * 0.35)],
                      transform: t)
         tip.closeSubpath()
+        // Flutes along the handle: rounded slots, like a real driver's grip.
         let grip = CGMutablePath()
-        for k in 1...3 {
-            let y = -handleW / 2 + handleW * CGFloat(k) / 4
-            grip.move(to: CGPoint(x: ferruleEnd + handleW * 0.5, y: y), transform: t)
-            grip.addLine(to: CGPoint(x: len - handleW * 0.5, y: y), transform: t)
+        let fluteW = handleW * 0.13
+        for k in [-1, 0, 1] {
+            let y = CGFloat(k) * handleW * 0.27
+            grip.addPath(CGPath(roundedRect: CGRect(x: ferruleEnd + handleW * 0.35, y: y - fluteW / 2,
+                                                    width: len - ferruleEnd - handleW * 0.8, height: fluteW),
+                                cornerWidth: fluteW / 2, cornerHeight: fluteW / 2, transform: &t))
         }
         return [
             (.tip, tip),
@@ -57,8 +60,8 @@ enum DriverArt {
         case .shaft: (NSColor(white: 0.82, alpha: 1).cgColor, nil, 0)
         case .shine: (NSColor.white.withAlphaComponent(0.55).cgColor, nil, 0)
         case .ferrule: (accent.cgColor, nil, 0)
-        case .handle: (NSColor(white: 0.08, alpha: 1).cgColor, NSColor.white.withAlphaComponent(0.28).cgColor, 0.8)
-        case .grip: (nil, NSColor.white.withAlphaComponent(0.14).cgColor, 0.7)
+        case .handle: (NSColor(white: 0.13, alpha: 1).cgColor, NSColor.white.withAlphaComponent(0.3).cgColor, 0.8)
+        case .grip: (NSColor.black.cgColor, NSColor.white.withAlphaComponent(0.32).cgColor, 0.6)
         }
     }
 

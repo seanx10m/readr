@@ -18,6 +18,7 @@ public enum PacerSettings {
         public static let pushToNextLine = "pacer.pushToNextLine"
         public static let mark = "pacer.mark"
         public static let readAlong = "pacer.readAlong"
+        public static let markSize = "pacer.markSize"
     }
 
     public static let defaults: [String: Any] = [
@@ -34,6 +35,7 @@ public enum PacerSettings {
         Key.pushToNextLine: true,
         Key.mark: PacerMark.underline.rawValue,
         Key.readAlong: true,
+        Key.markSize: 1.0,
     ]
 
     public static let palette = ["#F5A524", "#4EA8FF", "#3DD68C", "#FF6B81", "#A78BFA"]
@@ -50,6 +52,7 @@ public enum PacerSettings {
         public var weight: CGFloat
         public var guide: PacerGuide
         public var mark: PacerMark
+        public var markSize: CGFloat
     }
 
     public static func snapshot(_ store: UserDefaults = .standard) -> Snapshot {
@@ -68,7 +71,8 @@ public enum PacerSettings {
             colorHex: store.string(forKey: Key.color) ?? "#F5A524",
             weight: CGFloat(store.double(forKey: Key.weight)),
             guide: PacerGuide(rawValue: store.string(forKey: Key.guide) ?? "") ?? .underline,
-            mark: PacerMark(rawValue: store.string(forKey: Key.mark) ?? "") ?? .underline
+            mark: PacerMark(rawValue: store.string(forKey: Key.mark) ?? "") ?? .underline,
+            markSize: CGFloat(store.double(forKey: Key.markSize))
         )
     }
 }

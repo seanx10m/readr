@@ -20,6 +20,7 @@ struct PacerSettingsView: View {
     @AppStorage(K.autoLineReturn) private var autoLineReturn: Bool = d(K.autoLineReturn)
     @AppStorage(K.flickToNextLine) private var flick: Bool = d(K.flickToNextLine)
     @AppStorage(K.readAlong) private var readAlong: Bool = d(K.readAlong)
+    @AppStorage(K.markSize) private var markSize: Double = d(K.markSize)
 
     /// True when every setting matches its default, so Restore Defaults has nothing to do.
     private var allDefault: Bool {
@@ -28,7 +29,7 @@ struct PacerSettingsView: View {
             K.enabled: enabled, K.holdKey: holdKey, K.style: style, K.guide: guide, K.mark: mark,
             K.pushToNextLine: push, K.reach: reach, K.lineLock: lineLock, K.color: color,
             K.weight: weight, K.autoLineReturn: autoLineReturn, K.flickToNextLine: flick,
-            K.readAlong: readAlong,
+            K.readAlong: readAlong, K.markSize: markSize,
         ]
         return now.allSatisfy { k, v in (d[k] as? AnyHashable) == v }
     }
@@ -68,6 +69,12 @@ struct PacerSettingsView: View {
                     ForEach(PacerMark.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
+                if [PacerMark.pointer, .dot, .driver].map(\.rawValue).contains(mark) {
+                    Picker("Size", selection: $markSize) {
+                        Text("Small").tag(0.75); Text("Medium").tag(1.0); Text("Large").tag(1.3)
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Picker("Guide", selection: $guide) {
                     ForEach(PacerGuide.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
@@ -169,7 +176,7 @@ struct PacerSettingsView: View {
                 .padding(.horizontal, 4).padding(.vertical, 2)
                 .background(previewLine)
                 .overlay(alignment: .bottomLeading) { previewBar }
-                .padding(.top, mark == PacerMark.driver.rawValue ? 44 : 14)
+                .padding(.top, mark == PacerMark.driver.rawValue ? 44 * markSize + 4 : 14)
                 .padding(.bottom, 14)
         }
     }
@@ -196,10 +203,10 @@ struct PacerSettingsView: View {
                 RoundedRectangle(cornerRadius: wt / 2).fill(c.opacity(0.92))
                     .frame(width: w, height: wt).offset(x: x, y: h + 1)
             case .dot:
-                let d = max(6, wt * 2.2)
+                let d = max(6, wt * 2.2) * markSize
                 Circle().fill(c).frame(width: d, height: d).offset(x: x + w / 2 - d / 2, y: h + 1)
             case .pointer:
-                let th = max(5, h * 0.36)
+                let th = max(5, h * 0.36) * markSize
                 PointerShape().fill(c).frame(width: th * 1.5, height: th)
                     .offset(x: x + w / 2 - th * 0.75, y: -th - 1)
             case .highlight:
@@ -209,7 +216,8 @@ struct PacerSettingsView: View {
                 RoundedRectangle(cornerRadius: 5).strokeBorder(c, lineWidth: max(1.5, wt * 0.6))
                     .frame(width: w + 6, height: h + 6).offset(x: x - 3, y: -3)
             case .driver:
-                let side = DriverArt.side(lineHeight: h), pad = DriverArt.pad(lineHeight: h)
+                let hs = h * markSize
+                let side = DriverArt.side(lineHeight: hs), pad = DriverArt.pad(lineHeight: hs)
                 Image(nsImage: DriverArt.image(side: side, accent: NSColor(hex: color)))
                     .offset(x: x + w / 2 - pad, y: -side + pad - 1)
             }
