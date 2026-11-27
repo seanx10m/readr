@@ -7,6 +7,13 @@ enum SpeakSettings {
     static let panelFrameKey = "speak.panelFrame"
     static let compactFrameKey = "speak.compactFrame"
     static let compactKey = "speak.compact"
+    static let swishKey = "speak.swish"
+
+    /// A short whoosh before each read starts. On by default.
+    static var swish: Bool {
+        get { UserDefaults.standard.object(forKey: swishKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: swishKey) }
+    }
 
     /// The panel shows only its control bar (the text is followed on screen instead).
     /// On by default: the full karaoke text is one click away (the expand button).

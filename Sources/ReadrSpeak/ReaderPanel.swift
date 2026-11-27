@@ -167,8 +167,16 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         styleVoiceChip()
         DebugLog.write("speak", "present: \(ns.length) chars, \(words.count) placed words, source \(readAlong), voice \(Voices.resolve(SpeakSettings.voice)?.name ?? "nil")")
         ReadAlong.shared.begin(text: text, words: words, source: readAlong)
-        speak(from: 0)
+        startWork?.cancel()
+        guard SpeakSettings.swish else { speak(from: 0); return }
+        Swish.play()
+        let work = DispatchWorkItem { [weak self] in self?.speak(from: 0) }
+        startWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Swish.leadIn, execute: work)
     }
+
+    /// The first `speak` of a read, waiting out the swish; cancelled by `stop`.
+    private var startWork: DispatchWorkItem?
 
     /// Fills the panel with `raw`, laid out in the current mode, without showing it or
     /// speaking. `present` shows it next; snapshot tests render it as is.
@@ -202,6 +210,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     func stop() {
         DebugLog.write("speak", "stop (was reading: \(reading))\n  " + Thread.callStackSymbols.prefix(10).joined(separator: "\n  "))
         closeWork?.cancel()
+        startWork?.cancel()
         reading = false
         apple.stop()
         remote.stop()
@@ -215,6 +224,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
 
     private func speak(from start: Int) {
         closeWork?.cancel()
+        startWork?.cancel()
         let baseOffset = max(0, min(start, ns.length))
         spokenIndex = baseOffset
         if isPaused { isPaused = false; applyPauseStyle() }
