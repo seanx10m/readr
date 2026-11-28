@@ -156,7 +156,7 @@ struct PacerEngineTests {
     }
 
     @Test func chunkStyleJumpsBetweenThreeStopsPerLine() {
-        var t = PacerTuning(); t.style = .chunk; t.stopsPerLine = 3
+        var t = PacerTuning(); t.style = .chunk; t.chunkWords = 3.5
         t.pushToNextLine = false; t.autoLineReturn = false
         var h = hand(at: CGPoint(x: 5, y: 10), tuning: t)
         var seen: [Int] = []
@@ -207,7 +207,7 @@ struct PacerEngineTests {
         #expect(s.tuning.reach == 2.2)
         #expect(s.tuning.lineLock == 1.6)
         #expect(s.colorHex == "#F5A524")
-        #expect(s.tuning.stopsPerLine == 3)
+        #expect(s.tuning.chunkWords == 3.5)
         #expect(s.chunkMotion == .slide)
     }
 }

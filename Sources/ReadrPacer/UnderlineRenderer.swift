@@ -23,7 +23,7 @@ final class UnderlineRenderer {
     /// `line` (global rect of the current line) with a guide other than `.underline` also
     /// draws the band or the spotlight around it.
     func show(x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat, colorHex: String,
-              glide: TimeInterval? = nil, pop: Bool = false, opacity: Float = 0.92,
+              glide: TimeInterval? = nil, pop: Bool = false, hop: Bool = false, opacity: Float = 0.92,
               line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline,
               markSize: CGFloat = 1) {
         guard let overlay = Self.overlay(for: CGPoint(x: x + width / 2, y: y)) else { return }
@@ -48,13 +48,27 @@ final class UnderlineRenderer {
         let lineTop = line.map { overlay.canvasPoint(fromGlobal: $0.origin).y }
         let frame = Self.markFrame(mark, x: o.x, y: o.y, width: width, weight: weight,
                                    lineTop: lineTop, lineHeight: line?.height, size: markSize)
+        let from = (bar.presentation() ?? bar).position
         bar.frame = frame
+        if hop, let glide, !appearing {
+            // Overrides the implicit straight move with an arc that peaks above the line.
+            let to = bar.position
+            let rise = min(abs(to.x - from.x) * 0.35, max(8, (line?.height ?? 16) * 0.9))
+            let path = CGMutablePath()
+            path.move(to: from)
+            path.addQuadCurve(to: to, control: CGPoint(x: (from.x + to.x) / 2, y: min(from.y, to.y) - rise * 2))
+            let arc = CAKeyframeAnimation(keyPath: "position")
+            arc.path = path
+            arc.duration = glide
+            arc.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            bar.add(arc, forKey: "position")
+        }
         let key = "\(mark.rawValue) \(colorHex) \(weight) \(frame.size)"
         if key != shapeKey {
             shapeKey = key
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            Self.drawMark(mark, in: shape, size: frame.size, weight: weight, color: NSColor(hex: colorHex))
+            Self.drawMark(mark, in: shape, size: frame.size, weight: weight * markSize, color: NSColor(hex: colorHex))
             CATransaction.commit()
         }
         layoutLine(line, guide: guide, colorHex: colorHex, on: overlay)
@@ -96,7 +110,7 @@ final class UnderlineRenderer {
         let cx = x + width / 2
         switch mark {
         case .underline:
-            return CGRect(x: x, y: y, width: max(2, width), height: weight)
+            return CGRect(x: x, y: y, width: max(2, width), height: weight * size)
         case .dot:
             let d = max(6, weight * 2.2) * size
             return CGRect(x: cx - d / 2, y: y, width: d, height: d)
@@ -105,9 +119,10 @@ final class UnderlineRenderer {
             let th = max(5, h * 0.36) * size, w = th * 1.5
             return CGRect(x: cx - w / 2, y: top - th - 1, width: w, height: th)
         case .highlight:
-            return CGRect(x: x - 2, y: top - 1, width: max(4, width + 4), height: h + 2)
+            let p = 2 * size
+            return CGRect(x: x - p, y: top - p / 2, width: max(4, width + p * 2), height: h + p)
         case .box:
-            let p = max(3, weight)
+            let p = max(3, weight) * size
             return CGRect(x: x - p, y: top - p, width: max(4, width + p * 2), height: h + p * 2)
         case .driver:
             // Square frame; the tip sits at its bottom-left corner, just above the word.

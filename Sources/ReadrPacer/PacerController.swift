@@ -44,6 +44,8 @@ final class PacerController {
     /// Chunk jump, Slide: how long the mark takes to move to the next stop. Short enough to
     /// land well inside a ~200 ms saccade-to-fixation cycle, long enough to read as motion.
     static let chunkSlide: TimeInterval = 0.12
+    /// Chunk jump, Hop: a touch longer than Slide so the arc reads.
+    static let chunkHop: TimeInterval = 0.16
 
     // MARK: - Lifecycle
 
@@ -356,15 +358,16 @@ final class PacerController {
         let jumped = lineChanged || u.stop != drawnStop
         let c = engine.currentLine
         var glide: TimeInterval? = (appearing || !lineChanged) ? nil : 0.07
-        var pop = false
+        var pop = false, hop = false
         if settings.tuning.style == .chunk, jumped, !appearing {
             switch settings.chunkMotion {
             case .slide: glide = Self.chunkSlide
+            case .hop: glide = Self.chunkHop; hop = true
             case .appear: glide = nil; pop = true
             }
         }
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
-                      glide: glide, pop: pop,
+                      glide: glide, pop: pop, hop: hop,
                       line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark,
                       markSize: settings.markSize)
         drawnLine = u.lineIndex

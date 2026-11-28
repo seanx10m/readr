@@ -9,8 +9,8 @@ struct ChunkPlannerTests {
 
     static func chars(_ r: Range<Int>, _ w: [Int]) -> Int { r.map { w[$0] }.reduce(0, +) + r.count - 1 }
 
-    @Test func typicalBookLineGetsThreeStops() {
-        let c = ChunkPlanner.charsPerStop(stopsPerTypicalLine: 3)
+    @Test func typicalBookLineGetsThreeStopsAtDefaultSize() {
+        let c = ChunkPlanner.charsPerStop(words: 3.5)
         let plan = ChunkPlanner.plan(chars: Self.bookLine, charsPerStop: c)
         #expect(plan.count == 3)
         // Covers every word once, in order.
@@ -21,22 +21,22 @@ struct ChunkPlannerTests {
     }
 
     @Test func adaptsToLineLength() {
-        let c = ChunkPlanner.charsPerStop(stopsPerTypicalLine: 3)
+        let c = ChunkPlanner.charsPerStop(words: 3.5)
         let wide = Array(repeating: 5, count: 17)          // ~100 characters, a web line
         #expect(ChunkPlanner.plan(chars: wide, charsPerStop: c).count == 5)
         let short = [4, 3, 6]                               // a paragraph's last line
         #expect(ChunkPlanner.plan(chars: short, charsPerStop: c).count == 1)
     }
 
-    @Test func moreStopsPerLineMeansSmallerStops() {
-        let five = ChunkPlanner.plan(chars: Self.bookLine, charsPerStop: ChunkPlanner.charsPerStop(stopsPerTypicalLine: 5))
-        #expect(five.count == 5)
+    @Test func smallerChunksMeanMoreStops() {
+        let five = ChunkPlanner.plan(chars: Self.bookLine, charsPerStop: ChunkPlanner.charsPerStop(words: 2))
+        #expect(five.count == 5)   // 59 chars / 12 per stop
     }
 
     @Test func shortWordNeverStandsAlone() {
         // A long word, then "a", then a long word: an even split would isolate "a".
         let w = [12, 1, 12, 1, 12]
-        let c = ChunkPlanner.charsPerStop(stopsPerTypicalLine: 6)   // 10 chars per stop
+        let c = ChunkPlanner.charsPerStop(words: 10.0 / 6)   // 10 chars per stop
         let plan = ChunkPlanner.plan(chars: w, charsPerStop: c)
         let floor = ChunkPlanner.minChars(charsPerStop: c)
         #expect(plan.allSatisfy { Self.chars($0, w) >= floor })

@@ -19,7 +19,7 @@ public enum PacerSettings {
         public static let mark = "pacer.mark"
         public static let readAlong = "pacer.readAlong"
         public static let markSize = "pacer.markSize"
-        public static let stopsPerLine = "pacer.stopsPerLine"
+        public static let chunkWords = "pacer.chunkWords"
         public static let chunkMotion = "pacer.chunkMotion"
     }
 
@@ -38,7 +38,7 @@ public enum PacerSettings {
         Key.mark: PacerMark.underline.rawValue,
         Key.readAlong: true,
         Key.markSize: 1.0,
-        Key.stopsPerLine: 3.0,
+        Key.chunkWords: 3.5,
         Key.chunkMotion: ChunkMotion.slide.rawValue,
     ]
 
@@ -69,7 +69,7 @@ public enum PacerSettings {
         t.autoLineReturn = store.bool(forKey: Key.autoLineReturn)
         t.flickToNextLine = store.bool(forKey: Key.flickToNextLine)
         t.pushToNextLine = store.bool(forKey: Key.pushToNextLine)
-        t.stopsPerLine = CGFloat(min(max(store.double(forKey: Key.stopsPerLine), 1), 8))
+        t.chunkWords = CGFloat(min(max(store.double(forKey: Key.chunkWords), 1), 8))
         return Snapshot(
             enabled: store.bool(forKey: Key.enabled),
             holdKey: HoldKey(rawValue: store.string(forKey: Key.holdKey) ?? "") ?? .option,

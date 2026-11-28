@@ -10,7 +10,7 @@ Question: how many characters can a reader take in per stop, how long is a typic
 - Three stops on such a line is about 20 characters per stop.
 - The eye-tracking evidence says a reader identifies words only about 7-8 letters right of where the eye rests, and makes 7-9 fixations per line in normal reading ([Rayner 1998](http://wexler.free.fr/library/files/rayner%20(1998)%20eye%20movements%20in%20reading%20and%20information%20processing.%2020%20years%20of%20research.pdf), [Rayner 2009](https://pages.ucsd.edu/~bkbergen/cogs200/Rayner-Bartlett.pdf)).
 - So 3 stops per line is a skimming pace, not a full-reading pace; 5-6 stops matches what the eyes really do.
-- Readr ships 3 as the default (Sean's design) and offers 2-6, measured on a typical line, so a wide web line gets more stops and a short line fewer.
+- Readr's default chunk is 3.5 Readr words (about 3 stops on a typical line, Sean's design), on a 2-6 word dial, so a wide web line gets more stops and a short line fewer.
 - Kwik and other teachers claim readers can learn to take in groups of words per glance; the evidence says the span cannot be trained wider ([Rayner et al. 2016](https://journals.sagepub.com/doi/full/10.1177/1529100615623267)).
   A chunk pacer earns its keep through place-keeping and rhythm, the same case as the other guides ([2026-11-24 report](2026-11-24-visual-pacer-styles.md)).
 
@@ -62,7 +62,9 @@ Sources: Rayner 1998 and 2009 reviews, linked above.
 Implemented in `Sources/ReadrPacer/ChunkPlanner.swift`.
 
 1. Measure each word in characters: the OCR word text when Readr has it, else the word box width at about half an em per character.
-2. Characters per stop = 60 (a typical book line) / stops per line (setting, default 3, so 20).
+2. Characters per stop = chunk size in Readr words (setting, default 3.5) x 6.
+   A Readr word is 6 characters, the average English word (4.8 letters) plus its space, the way typing's words-per-minute counts a 5-character "standard word".
+   At 3.5 words a stop is 21 characters, so a typical 60-character book line gets 3 stops.
 3. Stops on this line = line characters / characters per stop, rounded, at least 1.
    A 60-character line gets 3, a 100-character web line 5, a 15-character paragraph end 1.
 4. Break after the word whose end is nearest each even split point, so stops are balanced and never split a word.
@@ -73,13 +75,15 @@ Implemented in `Sources/ReadrPacer/ChunkPlanner.swift`.
 Two looks for the jump, under Settings -> Pacer -> Jump:
 
 - **Slide**: the mark glides to the next stop in 120 ms, well inside one fixation.
+- **Hop**: the mark jumps to the next stop along a small arc over the line in 160 ms.
+  Real saccades run roughly straight along the line, so the arc is a visual cue for "jump", not a model of the eye.
 - **Appear**: the mark is simply there at the next stop and fades in over 70 ms, with no motion.
 
 Both work with every mark (Underline, Pointer, Dot, Highlight, Box, Driver) and every guide (Underline, Band, Spotlight); the band and spotlight still cover the whole line.
 
 Open choices for Sean:
 
-- Default stops per line: 3 (his design, a brisk skimming pace) or 5 (closer to natural fixations).
+- Default chunk size: 3.5 Readr words (his design, a brisk skimming pace) or about 2 (closer to natural fixations).
 - Whether the first and last stops should sit a little in from the line ends, as real fixations do (5-7 letters in); today they cover the line edge to edge.
 
 ![Chunk jump in TextEdit: Slide on top, Appear below](media/chunk-jump-demo.gif)
