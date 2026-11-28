@@ -215,13 +215,33 @@ public struct PacerEngine {
         neighbor(of: lock, below: true) == nil || neighbor(of: lock, below: false) == nil
     }
 
+    /// Chunk jump: the stops of line `i`, left to right.
+    func stops(on i: Int) -> [ClosedRange<CGFloat>] {
+        ChunkPlanner.stops(of: lines[i], charsPerStop: ChunkPlanner.charsPerStop(words: tuning.chunkWords))
+    }
+
+    /// Chunk jump: where the mark lands next if the hand keeps going right - the next stop
+    /// on this line, or the first stop of the next line. Nil in other styles and at the end.
+    public var nextStop: Underline? {
+        guard tuning.style == .chunk else { return nil }
+        let at = underline
+        var i = lock, k = at.stop + 1, s = stops(on: lock)
+        if k >= s.count {
+            guard let n = neighbor(of: lock, below: true) else { return nil }
+            i = n; k = 0; s = stops(on: n)
+        }
+        let l = lines[i]
+        return Underline(x: s[k].lowerBound, y: l.bottom + max(1, l.height * 0.08),
+                         width: s[k].upperBound - s[k].lowerBound, lineIndex: i, stop: k)
+    }
+
     public var underline: Underline {
         let c = lines[lock]
         let x: CGFloat, w: CGFloat
         var stop = 0
         switch tuning.style {
         case .chunk:
-            let stops = ChunkPlanner.stops(of: c, charsPerStop: ChunkPlanner.charsPerStop(words: tuning.chunkWords))
+            let stops = stops(on: lock)
             stop = stops.count - 1
             for i in 0..<(stops.count - 1) where drawX < (stops[i].upperBound + stops[i + 1].lowerBound) / 2 {
                 stop = i; break
