@@ -21,7 +21,7 @@ struct PacerSettingsView: View {
     @AppStorage(K.flickToNextLine) private var flick: Bool = d(K.flickToNextLine)
     @AppStorage(K.readAlong) private var readAlong: Bool = d(K.readAlong)
     @AppStorage(K.markSize) private var markSize: Double = d(K.markSize)
-    @AppStorage(K.stopsPerLine) private var stopsPerLine: Double = d(K.stopsPerLine)
+    @AppStorage(K.chunkWords) private var chunkWords: Double = d(K.chunkWords)
     @AppStorage(K.chunkMotion) private var chunkMotion: String = d(K.chunkMotion)
 
     /// True when every setting matches its default, so Restore Defaults has nothing to do.
@@ -31,7 +31,7 @@ struct PacerSettingsView: View {
             K.enabled: enabled, K.holdKey: holdKey, K.style: style, K.guide: guide, K.mark: mark,
             K.pushToNextLine: push, K.reach: reach, K.lineLock: lineLock, K.color: color,
             K.weight: weight, K.autoLineReturn: autoLineReturn, K.flickToNextLine: flick,
-            K.readAlong: readAlong, K.markSize: markSize, K.stopsPerLine: stopsPerLine,
+            K.readAlong: readAlong, K.markSize: markSize, K.chunkWords: chunkWords,
             K.chunkMotion: chunkMotion,
         ]
         return now.allSatisfy { k, v in (d[k] as? AnyHashable) == v }
@@ -72,12 +72,10 @@ struct PacerSettingsView: View {
                     ForEach(PacerMark.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                if [PacerMark.pointer, .dot, .driver].map(\.rawValue).contains(mark) {
-                    Picker("Size", selection: $markSize) {
-                        Text("Small").tag(0.75); Text("Medium").tag(1.0); Text("Large").tag(1.3)
-                    }
-                    .pickerStyle(.segmented)
+                Picker("Size", selection: $markSize) {
+                    Text("Small").tag(0.75); Text("Medium").tag(1.0); Text("Large").tag(1.3); Text("Extra large").tag(1.7)
                 }
+                .pickerStyle(.segmented)
                 Picker("Guide", selection: $guide) {
                     ForEach(PacerGuide.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
@@ -90,10 +88,8 @@ struct PacerSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 if style == PacerStyle.chunk.rawValue {
-                    Picker("Stops per line", selection: $stopsPerLine) {
-                        ForEach([2.0, 3.0, 4.0, 5.0, 6.0], id: \.self) { Text("\(Int($0))").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    dial("Chunk size", value: $chunkWords, default: Self.d(K.chunkWords), range: 2...6, format: "%.1f",
+                         help: "About how many words each stop covers. Long words count for more, so it adapts to the text.")
                     Picker("Jump", selection: $chunkMotion) {
                         ForEach(ChunkMotion.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                     }
@@ -177,11 +173,14 @@ struct PacerSettingsView: View {
     }
 
     private var chunkHelp: String {
-        let motion = (ChunkMotion(rawValue: chunkMotion) ?? .slide) == .slide
-            ? "The mark slides to the next stop."
-            : "The mark appears at the next stop, with no motion."
-        return "Jumps between about \(Int(stopsPerLine)) stops on a typical book line, more on wide lines, "
-            + "and never stops on a short word alone. \(motion)"
+        let motion = switch ChunkMotion(rawValue: chunkMotion) ?? .slide {
+        case .slide: "The mark slides to the next stop."
+        case .hop: "The mark hops to the next stop along a small arc."
+        case .appear: "The mark appears at the next stop, with no motion."
+        }
+        let perLine = max(1, Int((60 / (6 * chunkWords)).rounded()))
+        return "Stops are about \(String(format: "%.1f", chunkWords)) words long (a Readr word is 6 characters), "
+            + "so a typical book line gets \(perLine). A short word never gets a stop alone. \(motion)"
     }
 
     private var guideHelp: String {
@@ -224,8 +223,8 @@ struct PacerSettingsView: View {
             let c = Color(nsColor: NSColor(hex: color))
             switch PacerMark(rawValue: mark) ?? .underline {
             case .underline:
-                RoundedRectangle(cornerRadius: wt / 2).fill(c.opacity(0.92))
-                    .frame(width: w, height: wt).offset(x: x, y: h + 1)
+                RoundedRectangle(cornerRadius: wt * markSize / 2).fill(c.opacity(0.92))
+                    .frame(width: w, height: wt * markSize).offset(x: x, y: h + 1)
             case .dot:
                 let d = max(6, wt * 2.2) * markSize
                 Circle().fill(c).frame(width: d, height: d).offset(x: x + w / 2 - d / 2, y: h + 1)
@@ -234,11 +233,13 @@ struct PacerSettingsView: View {
                 PointerShape().fill(c).frame(width: th * 1.5, height: th)
                     .offset(x: x + w / 2 - th * 0.75, y: -th - 1)
             case .highlight:
+                let p = 2 * markSize
                 RoundedRectangle(cornerRadius: 3).fill(c.opacity(0.32))
-                    .frame(width: w + 4, height: h).offset(x: x - 2, y: 0)
+                    .frame(width: w + p * 2, height: h + p).offset(x: x - p, y: -p / 2)
             case .box:
-                RoundedRectangle(cornerRadius: 5).strokeBorder(c, lineWidth: max(1.5, wt * 0.6))
-                    .frame(width: w + 6, height: h + 6).offset(x: x - 3, y: -3)
+                let p = 3 * markSize
+                RoundedRectangle(cornerRadius: 5).strokeBorder(c, lineWidth: max(1.5, wt * markSize * 0.6))
+                    .frame(width: w + p * 2, height: h + p * 2).offset(x: x - p, y: -p)
             case .driver:
                 let hs = h * markSize
                 let side = DriverArt.side(lineHeight: hs), pad = DriverArt.pad(lineHeight: hs)

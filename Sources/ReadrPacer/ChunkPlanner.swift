@@ -3,18 +3,18 @@ import CoreGraphics
 /// Splits a line into the stops the chunk-jump pacer jumps between.
 ///
 /// Stops are planned by character count, not by word: a line gets about one stop per
-/// `charsPerStop` characters (so a typical book line of ~60 characters gets 3 stops,
-/// a wide web line more, a paragraph's short last line just one), the breaks fall on the
+/// `charsPerStop` characters (at the default 3.5 Readr words, a typical ~60-character book
+/// line gets 3 stops, a wide web line more, a paragraph's short last line one), the breaks fall on the
 /// word boundaries nearest an even split, and no stop is smaller than `minChars`, so a
 /// short word never gets a stop of its own. See docs/research/2026-11-28-chunk-jump-pacer.md.
 public enum ChunkPlanner {
-    /// Characters in a typical printed book line, the line "stops per line" is measured on.
-    public static let typicalLineChars = 60
+    /// A "Readr word": 6 characters, the average English word (4.8 letters) plus its space.
+    /// Like typing's 5-character "standard word", it lets chunk size be said in words
+    /// while long and short words still count for what they are.
+    public static let charsPerWord: CGFloat = 6
 
-    /// Characters per stop for `stopsPerTypicalLine` stops on a typical book line.
-    public static func charsPerStop(stopsPerTypicalLine n: CGFloat) -> CGFloat {
-        CGFloat(typicalLineChars) / max(1, n)
-    }
+    /// Characters per stop for a chunk of `words` Readr words.
+    public static func charsPerStop(words: CGFloat) -> CGFloat { charsPerWord * max(1, words) }
 
     /// The floor: a stop never covers fewer characters than this (unless the whole line does).
     public static func minChars(charsPerStop c: CGFloat) -> Int { max(6, Int((c * 0.45).rounded())) }

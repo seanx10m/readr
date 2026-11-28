@@ -57,12 +57,15 @@ public enum PacerStyle: String, CaseIterable, Sendable {
 public enum ChunkMotion: String, CaseIterable, Sendable {
     /// The mark visibly moves to the next stop.
     case slide
+    /// The mark jumps to the next stop along a small arc, like a hop.
+    case hop
     /// The mark is simply there at the next stop, with no motion.
     case appear
 
     public var label: String {
         switch self {
         case .slide: "Slide"
+        case .hop: "Hop"
         case .appear: "Appear"
         }
     }
@@ -122,8 +125,8 @@ public struct PacerTuning: Equatable, Sendable {
     public var flickToNextLine = true
     /// Keep pushing right past the end of a line and the guide wraps to the next one.
     public var pushToNextLine = true
-    /// Chunk jump: stops on a typical book line. Wider lines get more, shorter ones fewer.
-    public var stopsPerLine: CGFloat = 3
+    /// Chunk jump: how big each stop is, in Readr words (`ChunkPlanner.charsPerWord`).
+    public var chunkWords: CGFloat = 3.5
     public init() {}
 }
 
@@ -218,7 +221,7 @@ public struct PacerEngine {
         var stop = 0
         switch tuning.style {
         case .chunk:
-            let stops = ChunkPlanner.stops(of: c, charsPerStop: ChunkPlanner.charsPerStop(stopsPerTypicalLine: tuning.stopsPerLine))
+            let stops = ChunkPlanner.stops(of: c, charsPerStop: ChunkPlanner.charsPerStop(words: tuning.chunkWords))
             stop = stops.count - 1
             for i in 0..<(stops.count - 1) where drawX < (stops[i].upperBound + stops[i + 1].lowerBound) / 2 {
                 stop = i; break
