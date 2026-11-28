@@ -14,6 +14,8 @@ final class UnderlineRenderer {
     /// Whole-line treatments behind the bar: a tinted band, or a dim with a hole cut out.
     private let band = CALayer()
     private let dim = CAShapeLayer()
+    /// Chunk jump's faint landing marker at the next stop.
+    private let ghost = CALayer()
     private weak var host: OverlayWindow?
     private(set) var isVisible = false
 
@@ -23,16 +25,18 @@ final class UnderlineRenderer {
     /// `line` (global rect of the current line) with a guide other than `.underline` also
     /// draws the band or the spotlight around it.
     func show(x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat, colorHex: String,
-              glide: TimeInterval? = nil, pop: Bool = false, hop: Bool = false, opacity: Float = 0.92,
+              glide: TimeInterval? = nil, pop: Bool = false, hop: Bool = false,
+              next: CGRect? = nil, opacity: Float = 0.92,
               line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline,
               markSize: CGFloat = 1) {
         guard let overlay = Self.overlay(for: CGPoint(x: x + width / 2, y: y)) else { return }
         let appearing = !isVisible
         CATransaction.begin()
         if overlay !== host {
-            [dim, band, bar].forEach { $0.removeFromSuperlayer() }
+            [dim, band, ghost, bar].forEach { $0.removeFromSuperlayer() }
             overlay.canvas.addSublayer(dim)
             overlay.canvas.addSublayer(band)
+            overlay.canvas.addSublayer(ghost)
             overlay.canvas.addSublayer(bar)
             host = overlay
             overlay.orderFrontRegardless()
@@ -72,6 +76,7 @@ final class UnderlineRenderer {
             CATransaction.commit()
         }
         layoutLine(line, guide: guide, colorHex: colorHex, on: overlay)
+        layoutGhost(next, weight: weight, size: markSize, colorHex: colorHex, on: overlay)
         if appearing { [bar, band, dim].forEach { $0.opacity = 0 } }
         let popping = pop && glide == nil && !appearing
         if popping { bar.opacity = 0 }
@@ -97,9 +102,27 @@ final class UnderlineRenderer {
         isVisible = false
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.15)
-        [bar, band, dim].forEach { $0.opacity = 0 }
+        [bar, band, dim, ghost].forEach { $0.opacity = 0 }
         CATransaction.commit()
     }
+
+    /// A small faint dot under the middle of the next stop (`next` is that stop's underline
+    /// position, global), so the reader sees where the mark will land. It moves instantly.
+    private func layoutGhost(_ next: CGRect?, weight: CGFloat, size: CGFloat, colorHex: String, on overlay: OverlayWindow) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let next else { ghost.opacity = 0; return }
+        let o = overlay.canvasPoint(fromGlobal: next.origin)
+        let d = Self.ghostDiameter(weight: weight, size: size)
+        ghost.frame = CGRect(x: o.x + next.width / 2 - d / 2, y: o.y, width: d, height: d)
+        ghost.cornerRadius = d / 2
+        ghost.backgroundColor = NSColor(hex: colorHex).cgColor
+        ghost.opacity = Self.ghostOpacity
+    }
+
+    static func ghostDiameter(weight: CGFloat, size: CGFloat) -> CGFloat { max(5, weight * 1.6) * size }
+    static let ghostOpacity: Float = 0.45
 
     /// Where the mark sits, in canvas points. (x, y) is the underline's top-left; the
     /// line's top and height place the marks that sit above or around the words.

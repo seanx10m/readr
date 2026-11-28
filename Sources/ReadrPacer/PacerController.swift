@@ -368,6 +368,7 @@ final class PacerController {
         }
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
                       glide: glide, pop: pop, hop: hop,
+                      next: settings.showNextStop ? engine.nextStop.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: 0) } : nil,
                       line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark,
                       markSize: settings.markSize)
         drawnLine = u.lineIndex

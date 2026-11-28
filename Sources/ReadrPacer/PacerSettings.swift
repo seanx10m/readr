@@ -21,6 +21,7 @@ public enum PacerSettings {
         public static let markSize = "pacer.markSize"
         public static let chunkWords = "pacer.chunkWords"
         public static let chunkMotion = "pacer.chunkMotion"
+        public static let showNextStop = "pacer.showNextStop"
     }
 
     public static let defaults: [String: Any] = [
@@ -40,6 +41,7 @@ public enum PacerSettings {
         Key.markSize: 1.0,
         Key.chunkWords: 3.5,
         Key.chunkMotion: ChunkMotion.slide.rawValue,
+        Key.showNextStop: true,
     ]
 
     public static let palette = ["#F5A524", "#4EA8FF", "#3DD68C", "#FF6B81", "#A78BFA"]
@@ -58,6 +60,7 @@ public enum PacerSettings {
         public var mark: PacerMark
         public var markSize: CGFloat
         public var chunkMotion: ChunkMotion
+        public var showNextStop: Bool
     }
 
     public static func snapshot(_ store: UserDefaults = .standard) -> Snapshot {
@@ -79,7 +82,8 @@ public enum PacerSettings {
             guide: PacerGuide(rawValue: store.string(forKey: Key.guide) ?? "") ?? .underline,
             mark: PacerMark(rawValue: store.string(forKey: Key.mark) ?? "") ?? .underline,
             markSize: CGFloat(store.double(forKey: Key.markSize)),
-            chunkMotion: ChunkMotion(rawValue: store.string(forKey: Key.chunkMotion) ?? "") ?? .slide
+            chunkMotion: ChunkMotion(rawValue: store.string(forKey: Key.chunkMotion) ?? "") ?? .slide,
+            showNextStop: store.bool(forKey: Key.showNextStop)
         )
     }
 }

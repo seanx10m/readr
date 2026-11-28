@@ -79,7 +79,11 @@ Two looks for the jump, under Settings -> Pacer -> Jump:
   Real saccades run roughly straight along the line, so the arc is a visual cue for "jump", not a model of the eye.
 - **Appear**: the mark is simply there at the next stop and fades in over 70 ms, with no motion.
 
-Both work with every mark (Underline, Pointer, Dot, Highlight, Box, Driver) and every guide (Underline, Band, Spotlight); the band and spotlight still cover the whole line.
+A small faint dot marks the next stop, where the mark will land if the hand keeps going (at a line's end, the first stop of the next line).
+With a hand-driven finger the reader always knows where the guide goes next; a jumping mark takes that away, and the dot gives it back.
+It can be turned off (Show the next stop).
+
+All three work with every mark (Underline, Pointer, Dot, Highlight, Box, Driver) and every guide (Underline, Band, Spotlight); the band and spotlight still cover the whole line.
 
 Open choices for Sean:
 

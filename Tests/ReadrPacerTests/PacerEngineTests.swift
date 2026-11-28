@@ -177,6 +177,22 @@ struct PacerEngineTests {
         }
     }
 
+    @Test func nextStopIsTheNextChunkThenTheNextLine() {
+        var t = PacerTuning(); t.style = .chunk; t.chunkWords = 3.5
+        let start = PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: t, time: 0)!
+        let next = start.nextStop!
+        #expect(next.lineIndex == 0 && next.stop == 1)
+        #expect(next.x > start.underline.x + start.underline.width)
+        // From the last stop, the next one is the first stop of the line below.
+        let end = PacerEngine(lines: Self.page(), at: CGPoint(x: 590, y: 10), tuning: t, time: 0)!
+        #expect(end.nextStop?.lineIndex == 1 && end.nextStop?.stop == 0 && end.nextStop?.x == 0)
+        // Last line, last stop: nowhere to go.
+        let last = PacerEngine(lines: Self.page(), at: CGPoint(x: 590, y: 9 * 31 + 10), tuning: t, time: 0)!
+        #expect(last.nextStop == nil)
+        // Only chunk jump has stops.
+        #expect(PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: PacerTuning(), time: 0)!.nextStop == nil)
+    }
+
     @Test func columnsStepDownTheirOwnColumn() {
         let left = Self.page(x0: 0, width: 300, count: 5)
         let right = Self.page(x0: 400, width: 300, count: 5)
@@ -209,5 +225,6 @@ struct PacerEngineTests {
         #expect(s.colorHex == "#F5A524")
         #expect(s.tuning.chunkWords == 3.5)
         #expect(s.chunkMotion == .slide)
+        #expect(s.showNextStop)
     }
 }
