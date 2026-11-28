@@ -169,6 +169,12 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         ReadAlong.shared.begin(text: text, words: words, source: readAlong)
         startWork?.cancel()
         guard SpeakSettings.swish else { speak(from: 0); return }
+        // Silence a read already in progress now, not after the lead-in: its word
+        // callbacks would index the new text, and its voice would talk over the swish.
+        reading = false
+        activeEngine?.stop()
+        activeEngine = nil
+        if isPaused { isPaused = false; applyPauseStyle() }
         Swish.play()
         let work = DispatchWorkItem { [weak self] in self?.speak(from: 0) }
         startWork = work

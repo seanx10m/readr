@@ -18,6 +18,7 @@ Speak can optionally send text to a voice server you choose.
 | Space / Esc | Pause or stop, once you've clicked into the panel. |
 
 In the panel, click any word to read from there, and use the footer to change the voice or speed.
+A short swish plays as each read starts, so you know Readr is about to speak; turn it off in Settings → Speak.
 
 **Voices.** Apps can't use Siri voices.
 The most natural voices Readr can use are the free Premium ones.

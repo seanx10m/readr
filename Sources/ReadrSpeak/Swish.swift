@@ -13,6 +13,8 @@ enum Swish {
     private static let engine = AVAudioEngine()
     private static let player = AVAudioPlayerNode()
     private static var buffer: AVAudioPCMBuffer?
+    /// Bumped on every play, so a finished older swish never stops a newer one.
+    private static var generation = 0
 
     static func play() {
         guard let buf = buffer ?? makeBuffer() else { return }
@@ -28,7 +30,17 @@ enum Swish {
             return
         }
         player.stop()
-        player.scheduleBuffer(buf, at: nil)
+        generation += 1
+        let mine = generation
+        // Stop the engine once the swish has played out: a running engine keeps the
+        // audio hardware awake for as long as Readr runs.
+        player.scheduleBuffer(buf, at: nil, completionCallbackType: .dataPlayedBack) { _ in
+            Task { @MainActor in
+                guard mine == generation else { return }
+                player.stop()
+                engine.stop()
+            }
+        }
         player.play()
     }
 
