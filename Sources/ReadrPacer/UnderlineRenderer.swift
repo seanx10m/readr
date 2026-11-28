@@ -18,11 +18,12 @@ final class UnderlineRenderer {
     private(set) var isVisible = false
 
     /// Shows the bar with its top-left at global point (x, y).
-    /// `glide` animates the move (seconds); nil moves instantly.
+    /// `glide` animates the move (seconds); nil moves instantly. `pop` (with no glide) makes
+    /// the mark blink in at its new spot instead, so a jump reads as "now here" with no motion.
     /// `line` (global rect of the current line) with a guide other than `.underline` also
     /// draws the band or the spotlight around it.
     func show(x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat, colorHex: String,
-              glide: TimeInterval? = nil, opacity: Float = 0.92,
+              glide: TimeInterval? = nil, pop: Bool = false, opacity: Float = 0.92,
               line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline,
               markSize: CGFloat = 1) {
         guard let overlay = Self.overlay(for: CGPoint(x: x + width / 2, y: y)) else { return }
@@ -58,12 +59,14 @@ final class UnderlineRenderer {
         }
         layoutLine(line, guide: guide, colorHex: colorHex, on: overlay)
         if appearing { [bar, band, dim].forEach { $0.opacity = 0 } }
+        let popping = pop && glide == nil && !appearing
+        if popping { bar.opacity = 0 }
         CATransaction.commit()
         let bandOpacity: Float = guide == .band && line != nil ? 1 : 0
         let dimOpacity: Float = guide == .spotlight && line != nil ? 1 : 0
         if appearing || bar.opacity != opacity || band.opacity != bandOpacity || dim.opacity != dimOpacity {
             CATransaction.begin()
-            CATransaction.setAnimationDuration(appearing ? 0.12 : 0.2)
+            CATransaction.setAnimationDuration(appearing ? 0.12 : popping ? Self.popIn : 0.2)
             bar.opacity = opacity
             band.opacity = bandOpacity
             dim.opacity = dimOpacity
@@ -71,6 +74,9 @@ final class UnderlineRenderer {
         }
         isVisible = true
     }
+
+    /// How fast a popped mark fades in at its new stop.
+    static let popIn: TimeInterval = 0.07
 
     func hide() {
         guard isVisible else { return }

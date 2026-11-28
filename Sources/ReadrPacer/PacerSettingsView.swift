@@ -21,6 +21,8 @@ struct PacerSettingsView: View {
     @AppStorage(K.flickToNextLine) private var flick: Bool = d(K.flickToNextLine)
     @AppStorage(K.readAlong) private var readAlong: Bool = d(K.readAlong)
     @AppStorage(K.markSize) private var markSize: Double = d(K.markSize)
+    @AppStorage(K.stopsPerLine) private var stopsPerLine: Double = d(K.stopsPerLine)
+    @AppStorage(K.chunkMotion) private var chunkMotion: String = d(K.chunkMotion)
 
     /// True when every setting matches its default, so Restore Defaults has nothing to do.
     private var allDefault: Bool {
@@ -29,7 +31,8 @@ struct PacerSettingsView: View {
             K.enabled: enabled, K.holdKey: holdKey, K.style: style, K.guide: guide, K.mark: mark,
             K.pushToNextLine: push, K.reach: reach, K.lineLock: lineLock, K.color: color,
             K.weight: weight, K.autoLineReturn: autoLineReturn, K.flickToNextLine: flick,
-            K.readAlong: readAlong, K.markSize: markSize,
+            K.readAlong: readAlong, K.markSize: markSize, K.stopsPerLine: stopsPerLine,
+            K.chunkMotion: chunkMotion,
         ]
         return now.allSatisfy { k, v in (d[k] as? AnyHashable) == v }
     }
@@ -83,8 +86,20 @@ struct PacerSettingsView: View {
                 Picker("Moves", selection: $style) {
                     Text("Smoothly").tag(PacerStyle.finger.rawValue)
                     Text("Word by word").tag(PacerStyle.word.rawValue)
+                    Text("Chunk jump").tag(PacerStyle.chunk.rawValue)
                 }
                 .pickerStyle(.segmented)
+                if style == PacerStyle.chunk.rawValue {
+                    Picker("Stops per line", selection: $stopsPerLine) {
+                        ForEach([2.0, 3.0, 4.0, 5.0, 6.0], id: \.self) { Text("\(Int($0))").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Jump", selection: $chunkMotion) {
+                        ForEach(ChunkMotion.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(chunkHelp).font(.caption).foregroundStyle(.secondary)
+                }
                 LabeledContent("Color") {
                     HStack(spacing: 8) {
                         ForEach(PacerSettings.palette, id: \.self) { hex in
@@ -161,6 +176,14 @@ struct PacerSettingsView: View {
         }
     }
 
+    private var chunkHelp: String {
+        let motion = (ChunkMotion(rawValue: chunkMotion) ?? .slide) == .slide
+            ? "The mark slides to the next stop."
+            : "The mark appears at the next stop, with no motion."
+        return "Jumps between about \(Int(stopsPerLine)) stops on a typical book line, more on wide lines, "
+            + "and never stops on a short word alone. \(motion)"
+    }
+
     private var guideHelp: String {
         switch PacerGuide(rawValue: guide) ?? .underline {
         case .underline: "Just the underline, like a finger under the words."
@@ -193,7 +216,8 @@ struct PacerSettingsView: View {
     private var previewBar: some View {
         GeometryReader { g in
             let isWord = style == PacerStyle.word.rawValue
-            let w: CGFloat = g.size.width * (isWord ? 0.24 : 0.36)
+            let isChunk = style == PacerStyle.chunk.rawValue
+            let w: CGFloat = g.size.width * (isChunk ? 0.5 : isWord ? 0.24 : 0.36)
             let x = g.size.width * 0.24
             let h = g.size.height
             let wt = CGFloat(weight)

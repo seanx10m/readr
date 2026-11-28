@@ -155,6 +155,28 @@ struct PacerEngineTests {
         #expect(e.underline.width == 50)
     }
 
+    @Test func chunkStyleJumpsBetweenThreeStopsPerLine() {
+        var t = PacerTuning(); t.style = .chunk; t.stopsPerLine = 3
+        t.pushToNextLine = false; t.autoLineReturn = false
+        var h = hand(at: CGPoint(x: 5, y: 10), tuning: t)
+        var seen: [Int] = []
+        var spans: [Int: (CGFloat, CGFloat)] = [:]
+        for _ in 0..<250 {   // well past the end of the 600pt line
+            h.stroke(dx: 2, dy: 0, steps: 1)
+            let u = h.engine.underline
+            #expect(u.lineIndex == 0)
+            if seen.last != u.stop { seen.append(u.stop) }
+            if let s = spans[u.stop] { #expect(s == (u.x, u.width)) }   // no drift within a stop
+            spans[u.stop] = (u.x, u.width)
+        }
+        #expect(seen == [0, 1, 2])
+        // Stops start and end on word edges (a word every 60pt, 50pt wide).
+        for (x, w) in spans.values {
+            #expect(x.truncatingRemainder(dividingBy: 60) == 0)
+            #expect((x + w - 50).truncatingRemainder(dividingBy: 60) == 0)
+        }
+    }
+
     @Test func columnsStepDownTheirOwnColumn() {
         let left = Self.page(x0: 0, width: 300, count: 5)
         let right = Self.page(x0: 400, width: 300, count: 5)
@@ -185,5 +207,7 @@ struct PacerEngineTests {
         #expect(s.tuning.reach == 2.2)
         #expect(s.tuning.lineLock == 1.6)
         #expect(s.colorHex == "#F5A524")
+        #expect(s.tuning.stopsPerLine == 3)
+        #expect(s.chunkMotion == .slide)
     }
 }
