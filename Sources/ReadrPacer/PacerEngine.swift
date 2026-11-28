@@ -220,19 +220,22 @@ public struct PacerEngine {
         ChunkPlanner.stops(of: lines[i], charsPerStop: ChunkPlanner.charsPerStop(words: tuning.chunkWords))
     }
 
-    /// Chunk jump: where the mark lands next if the hand keeps going right - the next stop
-    /// on this line, or the first stop of the next line. Nil in other styles and at the end.
-    public var nextStop: Underline? {
-        guard tuning.style == .chunk else { return nil }
-        let at = underline
-        var i = lock, k = at.stop + 1, s = stops(on: lock)
-        if k >= s.count {
-            guard let n = neighbor(of: lock, below: true) else { return nil }
-            i = n; k = 0; s = stops(on: n)
+    /// Chunk jump: every stop on the current line, as global rects (the stop's x-extent,
+    /// the line's top and height), so the reader can see each place the mark will land.
+    /// On the last stop, the first stop of the next line is added: that is the next landing.
+    /// Empty in other styles.
+    public var stopRects: [CGRect] {
+        guard tuning.style == .chunk else { return [] }
+        func rects(_ i: Int, _ s: [ClosedRange<CGFloat>]) -> [CGRect] {
+            let l = lines[i]
+            return s.map { CGRect(x: $0.lowerBound, y: l.top, width: $0.upperBound - $0.lowerBound, height: l.height) }
         }
-        let l = lines[i]
-        return Underline(x: s[k].lowerBound, y: l.bottom + max(1, l.height * 0.08),
-                         width: s[k].upperBound - s[k].lowerBound, lineIndex: i, stop: k)
+        let here = stops(on: lock)
+        var out = rects(lock, here)
+        if underline.stop == here.count - 1, let n = neighbor(of: lock, below: true), let first = stops(on: n).first {
+            out += rects(n, [first])
+        }
+        return out
     }
 
     public var underline: Underline {

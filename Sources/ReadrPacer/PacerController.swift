@@ -351,6 +351,15 @@ final class PacerController {
 
     // MARK: - Drawing
 
+    /// The stop dots to draw. Pointer and Driver sit above the line too, so the current
+    /// stop's dot is left out under them instead of colliding with the tip.
+    private func stopDots(_ engine: PacerEngine, current: Int) -> [CGRect] {
+        guard settings.showStops else { return [] }
+        var r = engine.stopRects
+        if [.pointer, .driver].contains(settings.mark), current < r.count { r.remove(at: current) }
+        return r
+    }
+
     private func draw(appearing: Bool = false) {
         guard let engine else { return }
         let u = engine.underline
@@ -368,7 +377,7 @@ final class PacerController {
         }
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
                       glide: glide, pop: pop, hop: hop,
-                      next: settings.showNextStop ? engine.nextStop.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: 0) } : nil,
+                      stops: stopDots(engine, current: u.stop),
                       line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark,
                       markSize: settings.markSize)
         drawnLine = u.lineIndex
