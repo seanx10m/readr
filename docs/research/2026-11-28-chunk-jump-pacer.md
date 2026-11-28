@@ -81,3 +81,7 @@ Open choices for Sean:
 
 - Default stops per line: 3 (his design, a brisk skimming pace) or 5 (closer to natural fixations).
 - Whether the first and last stops should sit a little in from the line ends, as real fixations do (5-7 letters in); today they cover the line edge to edge.
+
+![Chunk jump in TextEdit: Slide on top, Appear below](media/chunk-jump-demo.gif)
+
+Recorded from the real app with `readr://pacer/demo?pace=4&record=<folder>`: Slide on top, Appear below, Box mark.
