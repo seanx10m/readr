@@ -38,8 +38,12 @@ final class PacerController {
 
     private let renderer = UnderlineRenderer()
     private var drawnLine = -1
+    private var drawnStop = -1
 
     static let armDelay: TimeInterval = 0.12
+    /// Chunk jump, Slide: how long the mark takes to move to the next stop. Short enough to
+    /// land well inside a ~200 ms saccade-to-fixation cycle, long enough to read as motion.
+    static let chunkSlide: TimeInterval = 0.12
 
     // MARK: - Lifecycle
 
@@ -327,12 +331,22 @@ final class PacerController {
         guard let engine else { return }
         let u = engine.underline
         let lineChanged = u.lineIndex != drawnLine
+        let jumped = lineChanged || u.stop != drawnStop
         let c = engine.currentLine
+        var glide: TimeInterval? = (appearing || !lineChanged) ? nil : 0.07
+        var pop = false
+        if settings.tuning.style == .chunk, jumped, !appearing {
+            switch settings.chunkMotion {
+            case .slide: glide = Self.chunkSlide
+            case .appear: glide = nil; pop = true
+            }
+        }
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
-                      glide: (appearing || !lineChanged) ? nil : 0.07,
+                      glide: glide, pop: pop,
                       line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark,
                       markSize: settings.markSize)
         drawnLine = u.lineIndex
+        drawnStop = u.stop
     }
 }
 

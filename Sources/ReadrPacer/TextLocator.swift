@@ -69,8 +69,9 @@ enum TextLocator {
             let bottom = r.minY + (1 - l.box.minY) * r.height
             guard bottom - top >= 6, bottom - top <= 90 else { return nil }
             let span = xr(l.box)
-            let words = l.words.map { xr($0.box) }.sorted { $0.lowerBound < $1.lowerBound }
-            return PacerLine(top: top, bottom: bottom, x0: span.lowerBound, x1: span.upperBound, words: words)
+            let words = l.words.map { (xr($0.box), $0.text.count) }.sorted { $0.0.lowerBound < $1.0.lowerBound }
+            return PacerLine(top: top, bottom: bottom, x0: span.lowerBound, x1: span.upperBound,
+                             words: words.map(\.0), chars: words.map(\.1))
         }
         out.sort { $0.mid == $1.mid ? $0.x0 < $1.x0 : $0.mid < $1.mid }
         return merged(out)
@@ -84,7 +85,7 @@ enum TextLocator {
                l.x0 > result[i].x1, l.x0 - result[i].x1 < max(result[i].height, l.height) * 2.5 {
                 var m = result[i]
                 m.top = min(m.top, l.top); m.bottom = max(m.bottom, l.bottom)
-                m.x1 = l.x1; m.words += l.words
+                m.x1 = l.x1; m.words += l.words; m.chars += l.chars
                 result[i] = m
             } else {
                 result.append(l)

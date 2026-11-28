@@ -22,10 +22,21 @@ public struct PacerLine: Equatable, Sendable {
     public var x1: CGFloat
     /// Horizontal extents of each word, left to right.
     public var words: [ClosedRange<CGFloat>]
+    /// Each word's length in characters, parallel to `words`. Estimated from its width
+    /// when the text is unknown.
+    public var chars: [Int]
 
-    public init(top: CGFloat, bottom: CGFloat, x0: CGFloat, x1: CGFloat, words: [ClosedRange<CGFloat>]) {
+    public init(top: CGFloat, bottom: CGFloat, x0: CGFloat, x1: CGFloat, words: [ClosedRange<CGFloat>],
+                chars: [Int]? = nil) {
         self.top = top; self.bottom = bottom; self.x0 = x0; self.x1 = x1
         self.words = words.isEmpty ? [x0...max(x0, x1)] : words
+        if let chars, chars.count == self.words.count {
+            self.chars = chars
+        } else {
+            // About half an em per character, and OCR line boxes are roughly an em tall.
+            let em = max(1, bottom - top)
+            self.chars = self.words.map { max(1, Int((($0.upperBound - $0.lowerBound) / (em * 0.5)).rounded())) }
+        }
     }
 
     public var mid: CGFloat { (top + bottom) / 2 }
@@ -34,7 +45,27 @@ public struct PacerLine: Equatable, Sendable {
 }
 
 public enum PacerStyle: String, CaseIterable, Sendable {
-    case finger, word
+    /// Glides with the hand, a short bar centered on it.
+    case finger
+    /// Snaps to the word under the hand.
+    case word
+    /// Snaps to a few fixed stops per line, planned by character count (`ChunkPlanner`).
+    case chunk
+}
+
+/// How the chunk-jump mark gets from one stop to the next.
+public enum ChunkMotion: String, CaseIterable, Sendable {
+    /// The mark visibly moves to the next stop.
+    case slide
+    /// The mark is simply there at the next stop, with no motion.
+    case appear
+
+    public var label: String {
+        switch self {
+        case .slide: "Slide"
+        case .appear: "Appear"
+        }
+    }
 }
 
 /// The shape drawn at the reading spot.
@@ -91,6 +122,8 @@ public struct PacerTuning: Equatable, Sendable {
     public var flickToNextLine = true
     /// Keep pushing right past the end of a line and the guide wraps to the next one.
     public var pushToNextLine = true
+    /// Chunk jump: stops on a typical book line. Wider lines get more, shorter ones fewer.
+    public var stopsPerLine: CGFloat = 3
     public init() {}
 }
 
@@ -100,6 +133,8 @@ public struct Underline: Equatable, Sendable {
     public var y: CGFloat
     public var width: CGFloat
     public var lineIndex: Int
+    /// Which stop on the line the mark is at (chunk jump), else 0.
+    public var stop: Int = 0
 }
 
 struct OneEuroFilter {
@@ -180,7 +215,16 @@ public struct PacerEngine {
     public var underline: Underline {
         let c = lines[lock]
         let x: CGFloat, w: CGFloat
+        var stop = 0
         switch tuning.style {
+        case .chunk:
+            let stops = ChunkPlanner.stops(of: c, charsPerStop: ChunkPlanner.charsPerStop(stopsPerTypicalLine: tuning.stopsPerLine))
+            stop = stops.count - 1
+            for i in 0..<(stops.count - 1) where drawX < (stops[i].upperBound + stops[i + 1].lowerBound) / 2 {
+                stop = i; break
+            }
+            x = stops[stop].lowerBound
+            w = stops[stop].upperBound - stops[stop].lowerBound
         case .word:
             var k = c.words.count - 1
             for i in 0..<(c.words.count - 1) {
@@ -193,7 +237,7 @@ public struct PacerEngine {
             w = min(c.height * 2.6, c.width)
             x = min(max(drawX - w / 2, c.x0), c.x1 - w)
         }
-        return Underline(x: x, y: c.bottom + max(1, c.height * 0.08), width: w, lineIndex: lock)
+        return Underline(x: x, y: c.bottom + max(1, c.height * 0.08), width: w, lineIndex: lock, stop: stop)
     }
 
     @discardableResult

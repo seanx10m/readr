@@ -58,9 +58,10 @@ Nothing moves on its own.
 - **Dismiss:** pressing the key again, or Esc, always takes the guide down and gives the pointer back, latched or not.
 - **Mark:** Underline, Pointer (a small triangle above the words), Dot, Highlight, Box, or Driver (a slim screwdriver pointing down at the word from the upper right). Size (Small, Medium, Large) scales Pointer, Dot and Driver.
 - **Guide:** Underline (just the bar), Band (a soft tint across the whole line, like a reading ruler), or Spotlight (everything but the current line is dimmed). See `docs/research/2026-11-24-visual-pacer-styles.md` for why these three.
+- **Moves:** Smoothly (follows the hand), Word by word (snaps to each word), or Chunk jump (snaps to about 3 stops per book line, planned by character count so a short word never gets a stop of its own; wider lines get more stops). Chunk jump's Jump setting picks Slide (the mark moves to the next stop) or Appear (it is just there). See `docs/research/2026-11-28-chunk-jump-pacer.md`.
 - **Any app:** text is found by on-device OCR of a band around the pointer, so it works in browsers, PDFs and Electron apps too.
 
-The dials (hold key, Reach, Line lock, push, line return, flick, mark, guide, smooth or word by word, color, weight) are in Settings → Pacer.
+The dials (hold key, Reach, Line lock, push, line return, flick, mark, guide, smooth, word by word or chunk jump, stops per line, color, weight) are in Settings → Pacer.
 
 ## Permissions
 

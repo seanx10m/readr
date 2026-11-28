@@ -19,6 +19,8 @@ public enum PacerSettings {
         public static let mark = "pacer.mark"
         public static let readAlong = "pacer.readAlong"
         public static let markSize = "pacer.markSize"
+        public static let stopsPerLine = "pacer.stopsPerLine"
+        public static let chunkMotion = "pacer.chunkMotion"
     }
 
     public static let defaults: [String: Any] = [
@@ -36,6 +38,8 @@ public enum PacerSettings {
         Key.mark: PacerMark.underline.rawValue,
         Key.readAlong: true,
         Key.markSize: 1.0,
+        Key.stopsPerLine: 3.0,
+        Key.chunkMotion: ChunkMotion.slide.rawValue,
     ]
 
     public static let palette = ["#F5A524", "#4EA8FF", "#3DD68C", "#FF6B81", "#A78BFA"]
@@ -53,6 +57,7 @@ public enum PacerSettings {
         public var guide: PacerGuide
         public var mark: PacerMark
         public var markSize: CGFloat
+        public var chunkMotion: ChunkMotion
     }
 
     public static func snapshot(_ store: UserDefaults = .standard) -> Snapshot {
@@ -64,6 +69,7 @@ public enum PacerSettings {
         t.autoLineReturn = store.bool(forKey: Key.autoLineReturn)
         t.flickToNextLine = store.bool(forKey: Key.flickToNextLine)
         t.pushToNextLine = store.bool(forKey: Key.pushToNextLine)
+        t.stopsPerLine = CGFloat(min(max(store.double(forKey: Key.stopsPerLine), 1), 8))
         return Snapshot(
             enabled: store.bool(forKey: Key.enabled),
             holdKey: HoldKey(rawValue: store.string(forKey: Key.holdKey) ?? "") ?? .option,
@@ -72,7 +78,8 @@ public enum PacerSettings {
             weight: CGFloat(store.double(forKey: Key.weight)),
             guide: PacerGuide(rawValue: store.string(forKey: Key.guide) ?? "") ?? .underline,
             mark: PacerMark(rawValue: store.string(forKey: Key.mark) ?? "") ?? .underline,
-            markSize: CGFloat(store.double(forKey: Key.markSize))
+            markSize: CGFloat(store.double(forKey: Key.markSize)),
+            chunkMotion: ChunkMotion(rawValue: store.string(forKey: Key.chunkMotion) ?? "") ?? .slide
         )
     }
 }
