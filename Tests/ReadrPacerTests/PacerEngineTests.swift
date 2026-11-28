@@ -177,20 +177,29 @@ struct PacerEngineTests {
         }
     }
 
-    @Test func nextStopIsTheNextChunkThenTheNextLine() {
+    @Test func stopRectsShowEveryStopAndTheNextLandingAtTheEnd() {
         var t = PacerTuning(); t.style = .chunk; t.chunkWords = 3.5
         let start = PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: t, time: 0)!
-        let next = start.nextStop!
-        #expect(next.lineIndex == 0 && next.stop == 1)
-        #expect(next.x > start.underline.x + start.underline.width)
-        // From the last stop, the next one is the first stop of the line below.
+        let here = start.stopRects
+        #expect(here.count == 3)                       // every stop on the line
+        #expect(here.allSatisfy { $0.minY == 0 })      // all on line 0, at its top
+        #expect(here.first?.minX == start.underline.x)
+        // On the last stop, the next line's first stop is added: the next landing.
         let end = PacerEngine(lines: Self.page(), at: CGPoint(x: 590, y: 10), tuning: t, time: 0)!
-        #expect(end.nextStop?.lineIndex == 1 && end.nextStop?.stop == 0 && end.nextStop?.x == 0)
-        // Last line, last stop: nowhere to go.
+        #expect(end.stopRects.count == 4)
+        #expect(end.stopRects.last == CGRect(x: 0, y: 31, width: end.stopRects[0].width, height: 20))
+        // Last line: nowhere further to go.
         let last = PacerEngine(lines: Self.page(), at: CGPoint(x: 590, y: 9 * 31 + 10), tuning: t, time: 0)!
-        #expect(last.nextStop == nil)
+        #expect(last.stopRects.count == 3)
         // Only chunk jump has stops.
-        #expect(PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: PacerTuning(), time: 0)!.nextStop == nil)
+        #expect(PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: PacerTuning(), time: 0)!.stopRects.isEmpty)
+    }
+
+    @Test func stopDotsSitAboveTheLine() {
+        let stop = CGRect(x: 100, y: 200, width: 120, height: 20)
+        let dot = UnderlineRenderer.dotFrame(above: stop, weight: 3, size: 1)
+        #expect(dot.maxY < stop.minY)
+        #expect(abs(dot.midX - stop.midX) < 0.01)
     }
 
     @Test func columnsStepDownTheirOwnColumn() {
@@ -225,6 +234,6 @@ struct PacerEngineTests {
         #expect(s.colorHex == "#F5A524")
         #expect(s.tuning.chunkWords == 3.5)
         #expect(s.chunkMotion == .slide)
-        #expect(s.showNextStop)
+        #expect(s.showStops)
     }
 }

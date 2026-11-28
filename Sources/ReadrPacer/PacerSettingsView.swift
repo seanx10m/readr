@@ -23,7 +23,7 @@ struct PacerSettingsView: View {
     @AppStorage(K.markSize) private var markSize: Double = d(K.markSize)
     @AppStorage(K.chunkWords) private var chunkWords: Double = d(K.chunkWords)
     @AppStorage(K.chunkMotion) private var chunkMotion: String = d(K.chunkMotion)
-    @AppStorage(K.showNextStop) private var showNextStop: Bool = d(K.showNextStop)
+    @AppStorage(K.showStops) private var showStops: Bool = d(K.showStops)
 
     /// True when every setting matches its default, so Restore Defaults has nothing to do.
     private var allDefault: Bool {
@@ -33,7 +33,7 @@ struct PacerSettingsView: View {
             K.pushToNextLine: push, K.reach: reach, K.lineLock: lineLock, K.color: color,
             K.weight: weight, K.autoLineReturn: autoLineReturn, K.flickToNextLine: flick,
             K.readAlong: readAlong, K.markSize: markSize, K.chunkWords: chunkWords,
-            K.chunkMotion: chunkMotion, K.showNextStop: showNextStop,
+            K.chunkMotion: chunkMotion, K.showStops: showStops,
         ]
         return now.allSatisfy { k, v in (d[k] as? AnyHashable) == v }
     }
@@ -96,8 +96,8 @@ struct PacerSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text(chunkHelp).font(.caption).foregroundStyle(.secondary)
-                    toggle("Show the next stop", isOn: $showNextStop,
-                           help: "A small faint dot where the mark will land next, so each jump is no surprise.")
+                    toggle("Show the stops", isOn: $showStops,
+                           help: "Small faint dots above the line mark every stop, so you always see where the mark will land.")
                 }
                 LabeledContent("Color") {
                     HStack(spacing: 8) {
