@@ -53,12 +53,15 @@ public final class PacerFeature: ReadrFeature {
     public func settingsView() -> AnyView { AnyView(PacerSettingsView()) }
 
     /// `readr://pacer/demo?x=&y=`: a scripted swipe at that point, for live checks.
+    /// `pace=` slows the hand down (2 = half speed); `record=<folder>` saves the screen
+    /// around the guide as PNG frames, overlay included, for review videos.
     public func handle(_ url: URL) -> Bool {
         guard url.path == "/demo" else { return false }
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func v(_ n: String) -> Double? { q.first { $0.name == n }?.value.flatMap(Double.init) }
         let p = (v("x")).flatMap { x in v("y").map { CGPoint(x: x, y: $0) } } ?? CGEvent(source: nil)?.location ?? .zero
-        controller.demo(at: p)
+        let record = q.first { $0.name == "record" }?.value.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        controller.demo(at: p, pace: max(0.25, v("pace") ?? 1), recordTo: record)
         return true
     }
 }

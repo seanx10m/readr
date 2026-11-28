@@ -8,7 +8,8 @@ public enum ScreenGrab {
 
     /// Captures `globalRect` (CoreGraphics global points, y down), clipped to the display
     /// that contains its center. Returns the image and the rect it actually covers.
-    public static func capture(globalRect: CGRect) async throws -> (image: CGImage, rect: CGRect) {
+    /// `includingReadr` keeps Readr's overlays in the picture (demo recordings only).
+    public static func capture(globalRect: CGRect, includingReadr: Bool = false) async throws -> (image: CGImage, rect: CGRect) {
         let content = try await shareableContent()
         let center = CGPoint(x: globalRect.midX, y: globalRect.midY)
         guard let display = content.displays.first(where: { $0.frame.contains(center) }) ?? content.displays.first else {
@@ -18,7 +19,7 @@ public enum ScreenGrab {
         guard !rect.isNull, rect.width >= 1, rect.height >= 1 else { throw Failure.emptyRegion }
 
         let pid = ProcessInfo.processInfo.processIdentifier
-        let mine = content.applications.filter { $0.processID == pid }
+        let mine = includingReadr ? [] : content.applications.filter { $0.processID == pid }
         let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
         let scale = CGFloat(filter.pointPixelScale)
 

@@ -254,7 +254,7 @@ final class PacerController {
     /// across a line, a carriage return, half the next line. The pointer is never frozen or
     /// moved, so it is safe to trigger while someone is using the Mac.
     /// `readr://pacer/demo?x=&y=` (global points, y down).
-    func demo(at p: CGPoint) {
+    func demo(at p: CGPoint, pace: Double = 1, recordTo folder: URL? = nil) {
         guard phase == .idle else { return }
         settings = PacerSettings.snapshot()
         Task { @MainActor in
@@ -269,10 +269,12 @@ final class PacerController {
             self.phase = .active
             self.drawnLine = -1
             self.draw(appearing: true)
+            let recorder = folder.map { f in Task { await Self.record(around: p, to: f) } }
+            defer { recorder?.cancel() }
             let script: [(dx: CGFloat, steps: Int)] = [(4, 80), (-14, 24), (4, 40)]
             for (dx, steps) in script {
                 for k in 0..<steps {
-                    try? await Task.sleep(for: .milliseconds(8))
+                    try? await Task.sleep(for: .milliseconds(Int(8 * pace)))
                     guard self.phase == .active, self.engine != nil else { return }
                     self.engine!.move(dx: dx, dy: 0, time: CACurrentMediaTime())
                     self.draw()
@@ -284,6 +286,26 @@ final class PacerController {
             try? await Task.sleep(for: .milliseconds(1200))
             if self.phase == .active { self.deactivate() }
         }
+    }
+
+    /// Saves frames of the screen around `p` (overlay included) until cancelled.
+    private static func record(around p: CGPoint, to folder: URL) async {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let rect = CGRect(x: p.x - 120, y: p.y - 90, width: 1000, height: 240)
+        var n = 0
+        while !Task.isCancelled {
+            let started = CACurrentMediaTime()
+            if let shot = try? await ScreenGrab.capture(globalRect: rect, includingReadr: true),
+               let dest = CGImageDestinationCreateWithURL(
+                   folder.appendingPathComponent(String(format: "frame-%04d.png", n)) as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, shot.image, nil)
+                CGImageDestinationFinalize(dest)
+                n += 1
+            }
+            let left = 1.0 / 30 - (CACurrentMediaTime() - started)
+            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        }
+        DebugLog.write("pacer", "demo recorded \(n) frames to \(folder.path)")
     }
 
     // MARK: - Pointer
