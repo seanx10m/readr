@@ -28,8 +28,7 @@ final class AppleSpeechEngine: NSObject, SpeechEngine, AVSpeechSynthesizerDelega
 
         let u = AVSpeechUtterance(string: text.substring(from: baseOffset))
         u.voice = Voices.resolve(SpeakSettings.voice)
-        u.rate = min(max(AVSpeechUtteranceDefaultSpeechRate * Float(SpeakSettings.rate),
-                         AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        u.rate = SpeakSettings.appleRate(forSpeed: SpeakSettings.rate)
         current = u
         wordCount = 0
         DebugLog.write("speak", "speak from \(baseOffset) of \(text.length), rate \(u.rate)")
