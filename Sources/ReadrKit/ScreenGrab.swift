@@ -4,6 +4,10 @@ import ScreenCaptureKit
 /// Non-interactive screen capture of a region, with Readr's own windows left out so
 /// overlays never end up in what we read. Needs Screen Recording permission.
 public enum ScreenGrab {
+    /// Window numbers of Readr windows that must stay in captures, so the pacer can read
+    /// the first-run tutorial's practice text. Readr's overlays stay excluded.
+    nonisolated(unsafe) public static var keptWindowNumbers: Set<Int> = []
+
     public enum Failure: Error { case noDisplay, emptyRegion }
 
     /// Captures `globalRect` (CoreGraphics global points, y down), clipped to the display
@@ -20,7 +24,7 @@ public enum ScreenGrab {
 
         let pid = ProcessInfo.processInfo.processIdentifier
         let mine = includingReadr ? [] : content.applications.filter { $0.processID == pid }
-        let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+        let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: includingReadr ? [] : content.windows.filter { keptWindowNumbers.contains(Int($0.windowID)) })
         let scale = CGFloat(filter.pointPixelScale)
 
         let config = SCStreamConfiguration()

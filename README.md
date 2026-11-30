@@ -8,6 +8,13 @@ A macOS menu-bar app that helps you read any text, in any app.
 Everything runs on device by default: Apple's speech voices, and Vision for OCR.
 Speak can optionally send text to a voice server you choose.
 
+## First run
+
+The first time Readr opens, a small practice window shows a few lines of text.
+Hold Option and swipe sideways across them.
+When the guide comes up, pick a preset, then press Done to open Settings.
+Open it again any time from the menu bar, under "Pacer tutorial...".
+
 ## Speak
 
 | Shortcut | What it does |
@@ -63,6 +70,14 @@ Nothing moves on its own.
 - **Moves:** Smoothly (follows the hand), Word by word (snaps to each word), or Chunk jump (snaps to stops of about 3.5 words, planned by character count so a short word never gets a stop of its own; a typical book line gets 3). Chunk size is a dial in Readr words (6 characters, an average word plus its space). Jump picks Slide (the mark moves to the next stop), Hop (it jumps there along a small arc) or Appear (it is just there). Small faint grey dots above every line mark all the stops, so you always see where the mark will land; they stay put while you read (Show the stops, on by default). See `docs/research/2026-11-28-chunk-jump-pacer.md`.
 - **Exact words (Speak):** when Speak reads a selection in an app that shares its text through Accessibility (TextEdit, Notes, Pages), the read-along underline uses each word's exact on-screen box from Accessibility, with no OCR; Chrome, Slack and other apps that do not, or any time the boxes look wrong, fall back to OCR.
 - **Any app:** text is found by on-device OCR of a band around the pointer, so it works in browsers, PDFs and Electron apps too.
+
+**Presets.**
+Settings → Pacer starts with three one-click presets.
+Ruler is Smoothly with an Underline mark and a Band guide.
+Focus is Smoothly with an Underline mark and a Spotlight guide.
+Chunk is Chunk jump with the Driver mark hopping between stops, and the faint stops on.
+Settings shows which preset your dials match, or "Custom".
+The Feel dials (Reach, Line lock, push, line return, flick) sit under "Advanced", closed by default.
 
 The dials (hold key, Reach, Line lock, push, line return, flick, mark, guide, smooth, word by word or chunk jump, chunk size, lines shown, size, color, weight) are in Settings → Pacer.
 

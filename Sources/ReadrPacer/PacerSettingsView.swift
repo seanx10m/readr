@@ -26,6 +26,14 @@ struct PacerSettingsView: View {
     @AppStorage(K.showStops) private var showStops: Bool = d(K.showStops)
     @AppStorage(K.focusLines) private var focusLines: Int = d(K.focusLines)
 
+    @State private var showAdvanced = false
+
+    /// The preset the Mode, Mark, Guide and stop settings add up to, or nil for Custom.
+    private var activePreset: PacerPreset? {
+        PacerPreset.match([K.style: style, K.mark: mark, K.guide: guide,
+                           K.chunkMotion: chunkMotion, K.showStops: showStops])
+    }
+
     /// True when every setting matches its default, so Restore Defaults has nothing to do.
     private var allDefault: Bool {
         let d = PacerSettings.defaults
@@ -51,7 +59,29 @@ struct PacerSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Feel") {
+            Section {
+                HStack(spacing: 8) {
+                    ForEach(PacerPreset.all) { preset in
+                        let on = activePreset == preset
+                        Button { preset.apply() } label: {
+                            Text(preset.name).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(on ? .accentColor : nil)
+                        .controlSize(.large)
+                        .help(preset.summary)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                Text(activePreset.map { "\($0.name): \($0.summary)" }
+                     ?? "Custom: your own mix of the dials below.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Presets")
+            }
+
+            Section {
+              DisclosureGroup("Advanced: Feel", isExpanded: $showAdvanced) {
                 dial("Reach", value: $reach, default: Self.d(K.reach), range: 1...4, format: "%.1f×",
                      help: "How far the guide travels for each bit of hand motion. Higher covers a line with a shorter swipe.")
                 dial("Line lock", value: $lineLock, default: Self.d(K.lineLock), range: 0.8...3, format: "%.1f",
@@ -62,6 +92,7 @@ struct PacerSettingsView: View {
                        help: "At the end of a line, swing back left and the guide drops to the next line.")
                 toggle("Flick left for next line", isOn: $flick,
                        help: "A quick flick left from mid-line jumps to the start of the next line. Turn off if it catches re-reading.")
+              }
             }
 
             Section("Read aloud") {
