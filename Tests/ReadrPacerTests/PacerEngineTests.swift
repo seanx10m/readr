@@ -177,20 +177,15 @@ struct PacerEngineTests {
         }
     }
 
-    @Test func stopRectsShowEveryStopAndTheNextLandingAtTheEnd() {
+    @Test func stopRectsCoverEveryLineAndNeverMoveWithTheHand() {
         var t = PacerTuning(); t.style = .chunk; t.chunkWords = 3.5
-        let start = PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: t, time: 0)!
-        let here = start.stopRects
-        #expect(here.count == 3)                       // every stop on the line
-        #expect(here.allSatisfy { $0.minY == 0 })      // all on line 0, at its top
-        #expect(here.first?.minX == start.underline.x)
-        // On the last stop, the next line's first stop is added: the next landing.
-        let end = PacerEngine(lines: Self.page(), at: CGPoint(x: 590, y: 10), tuning: t, time: 0)!
-        #expect(end.stopRects.count == 4)
-        #expect(end.stopRects.last == CGRect(x: 0, y: 31, width: end.stopRects[0].width, height: 20))
-        // Last line: nowhere further to go.
-        let last = PacerEngine(lines: Self.page(), at: CGPoint(x: 590, y: 9 * 31 + 10), tuning: t, time: 0)!
-        #expect(last.stopRects.count == 3)
+        var h = hand(at: CGPoint(x: 5, y: 10), tuning: t)
+        let before = h.engine.stopRects
+        #expect(before.count == 10 * 3)                               // 3 stops on each of 10 lines
+        #expect(Set(before.map(\.minY)).count == 10)                  // every line has dots
+        h.stroke(dx: 300, dy: 0, steps: 40)
+        h.stroke(dx: 0, dy: 80, steps: 10)
+        #expect(h.engine.stopRects == before)                         // the hand never moves them
         // Only chunk jump has stops.
         #expect(PacerEngine(lines: Self.page(), at: CGPoint(x: 5, y: 10), tuning: PacerTuning(), time: 0)!.stopRects.isEmpty)
     }

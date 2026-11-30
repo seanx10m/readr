@@ -220,22 +220,15 @@ public struct PacerEngine {
         ChunkPlanner.stops(of: lines[i], charsPerStop: ChunkPlanner.charsPerStop(words: tuning.chunkWords))
     }
 
-    /// Chunk jump: every stop on the current line, as global rects (the stop's x-extent,
-    /// the line's top and height), so the reader can see each place the mark will land.
-    /// On the last stop, the first stop of the next line is added: that is the next landing.
+    /// Chunk jump: every stop on every line read so far, as global rects (the stop's
+    /// x-extent, its line's top and height). They depend only on the text, never on where
+    /// the hand is, so the dots drawn from them stay put while the mark moves.
     /// Empty in other styles.
     public var stopRects: [CGRect] {
         guard tuning.style == .chunk else { return [] }
-        func rects(_ i: Int, _ s: [ClosedRange<CGFloat>]) -> [CGRect] {
-            let l = lines[i]
-            return s.map { CGRect(x: $0.lowerBound, y: l.top, width: $0.upperBound - $0.lowerBound, height: l.height) }
+        return lines.indices.flatMap { i in
+            stops(on: i).map { CGRect(x: $0.lowerBound, y: lines[i].top, width: $0.upperBound - $0.lowerBound, height: lines[i].height) }
         }
-        let here = stops(on: lock)
-        var out = rects(lock, here)
-        if underline.stop == here.count - 1, let n = neighbor(of: lock, below: true), let first = stops(on: n).first {
-            out += rects(n, [first])
-        }
-        return out
     }
 
     public var underline: Underline {
