@@ -105,9 +105,9 @@ struct PacerEngineTests {
         var h = hand()
         h.stroke(dx: 190, dy: 0, steps: 30)   // reach the end
         #expect(h.lock == 0)
-        h.stroke(dx: 160, dy: 0, steps: 25)   // keep pushing right
+        h.stroke(dx: 100, dy: 0, steps: 16)   // keep pushing right
         #expect(h.lock == 1)
-        #expect(h.engine.underline.x < 80)
+        #expect(h.engine.underline.x < 150)
     }
 
     @Test func restingAtTheEndDoesNotWrap() {
@@ -117,13 +117,27 @@ struct PacerEngineTests {
         #expect(h.lock == 0)
     }
 
-    @Test func oneLongSwipeWrapsOnlyOnce() {
+    @Test func keepGoingRightReadsLineAfterLine() {
         var h = hand()
-        h.stroke(dx: 900, dy: 0, steps: 90)
+        h.stroke(dx: 900, dy: 0, steps: 90)   // one long, steady swipe
+        #expect(h.lock >= 2)
+    }
+
+    @Test func aWrapNeedsTheNewLineReadBeforeTheNextOne() {
+        var h = hand()
+        h.stroke(dx: 240, dy: 0, steps: 36)   // reach the end
+        h.stroke(dx: 45, dy: 0, steps: 8)     // wrap
         #expect(h.lock == 1)
-        h.wait(0.3)                           // lift, then push again
-        h.stroke(dx: 900, dy: 0, steps: 90)
-        #expect(h.lock == 2)
+        h.stroke(dx: 40, dy: 0, steps: 8)     // only part way into the new line
+        #expect(h.lock == 1)
+    }
+
+    @Test func pushToNextLineIsShort() {
+        var h = hand()
+        h.stroke(dx: 240, dy: 0, steps: 36)   // reach the end
+        #expect(h.lock == 0)
+        h.stroke(dx: 45, dy: 0, steps: 8)     // a short push
+        #expect(h.lock == 1)
     }
 
     @Test func pushCanBeTurnedOff() {

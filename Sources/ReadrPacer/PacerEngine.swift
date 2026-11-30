@@ -186,9 +186,15 @@ public struct PacerEngine {
 
     private static let lead: Double = 0.012
 
-    /// How far past the end a push must carry before the guide wraps: a third of the line
-    /// (never less than a few line heights), so the end of a line still reads as a stop.
-    static func pushDistance(line: PacerLine) -> CGFloat { max(line.width * 0.35, line.height * 3) }
+    /// How far past the end a push must carry before the guide wraps: an eighth of the line
+    /// (at least two line heights). Short, so going on to the next line is one easy push to
+    /// the right, but long enough that resting at the end never wraps by itself.
+    static func pushDistance(line: PacerLine) -> CGFloat { max(line.width * 0.12, line.height * 2) }
+
+    /// After a wrap, the guide re-arms the next push once it has covered this much of the
+    /// new line, so a reader can keep going right line after line while a single flick
+    /// still cannot skip a line unread.
+    static let rearmFraction: CGFloat = 0.6
 
     /// Starts on the line nearest `point`. Returns nil when there are no lines.
     public init?(lines: [PacerLine], at point: CGPoint, tuning: PacerTuning, time: TimeInterval) {
@@ -345,6 +351,7 @@ public struct PacerEngine {
     @discardableResult
     public mutating func move(dx: CGFloat, dy: CGFloat, time t: TimeInterval) -> Underline {
         if t - lastT > 0.15 || dx < 0 { pushArmed = true }
+        if !pushArmed, vx >= lines[lock].x0 + lines[lock].width * Self.rearmFraction { pushArmed = true }
         if dx > 0 { returnArmed = true }
         let dtMs = min(max((t - lastT) * 1000, 1), 50)
         lastT = t

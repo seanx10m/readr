@@ -59,7 +59,7 @@ Nothing moves on its own.
 
 - **Movement:** the guide follows how far your hand moves, not where the pointer is, so a short swipe covers a whole line. The pointer is hidden and held near where you started while you hold the key, and reappears where the underline ended.
 - **Sticky lines:** sideways motion cancels vertical wobble, so only a deliberate push up or down changes lines.
-- **Push to next line:** at the end of a line, keep swiping right and the guide wraps to the start of the next line. One long swipe wraps once; lift and push again for the next.
+- **Push to next line:** at the end of a line, a short push right wraps the guide to the start of the next line. Keep going right and it reads on line after line; it only wraps again once you have covered most of the new line, so a flick never skips one.
 - **Line return:** at the end of a line, swing back left and the guide drops to the next line. A quick flick left from mid-line does the same.
 - **Latch:** double-tap the key to keep the guide on without holding it.
 - **Dismiss:** pressing the key again, or Esc, always takes the guide down and gives the pointer back, latched or not.
