@@ -27,6 +27,33 @@ Open it again any time from the menu bar, under "Pacer tutorial...".
 In the panel, click any word to read from there, and use the footer to change the voice or speed.
 A short swish plays as each read starts, so you know Readr is about to speak; turn it off in Settings → Speak.
 
+**Speed.**
+Speeds run from 0.75x to 3x, in the footer menu and in Settings.
+With the Apple voice, 1.5x and above are spread over the top of the system's rate scale, and 3x is its maximum.
+
+**Sleep timer.**
+The "..." button in the panel footer sets a sleep timer: off, 5, 15 or 30 minutes, or the end of this read.
+When it runs out, Readr stops reading and closes the panel.
+The timer resets when a read stops.
+
+**Save as audio.**
+The "..." menu also has Save as audio.
+It writes the panel's text to an .m4a or .caf file you pick, using the Apple voice and your current speed.
+With a remote provider, files still use the Apple voice, on this Mac, and the text is not sent to the server.
+
+**Comfort.**
+Settings → Speak → Reading panel text sets theme (light, dark, sepia, follow system), text size, line spacing, letter spacing, word spacing and line width for the panel's full-text view.
+A narrower line width means shorter lines.
+Changes show in an open panel right away.
+The defaults match the original look.
+
+**Gist.**
+On a Mac with Apple Intelligence (macOS 26 or later), the sparkles button in the full panel makes a three-bullet summary of the text with Apple's on-device model.
+Quiz me then writes up to three recall questions, and Show answers reveals them.
+Nothing leaves your Mac, and nothing appears unless you click the button.
+Long text is summarized from its first part, because the on-device model has a small context window.
+The button is hidden when the model is not available.
+
 **Voices.** Apps can't use Siri voices.
 The most natural voices Readr can use are the free Premium ones.
 To get them, go to System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, and download Ava (Premium) or Zoe (Premium).
