@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 /// The Speak feature's settings. All keys start with "speak." (see `ReadrFeature`).
 enum SpeakSettings {
@@ -28,7 +29,20 @@ enum SpeakSettings {
     }
 
     /// Reading speeds offered, as multipliers of the system's normal rate.
-    static let speeds: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+    static let speeds: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+
+    /// The Apple synthesizer's rate for a speed multiplier. Its scale tops out at
+    /// `AVSpeechUtteranceMaximumSpeechRate`, so up to 1.5x it is a plain multiple of the
+    /// default rate, and 1.5x to 3x are spread over the rest, ending at the maximum.
+    static func appleRate(forSpeed speed: Double) -> Float {
+        let base = Double(AVSpeechUtteranceDefaultSpeechRate)
+        let top = Double(AVSpeechUtteranceMaximumSpeechRate)
+        let knee = 1.5, maxSpeed = speeds.last!
+        let r = speed <= knee
+            ? base * speed
+            : base * knee + (top - base * knee) * (min(speed, maxSpeed) - knee) / (maxSpeed - knee)
+        return Float(min(max(r, Double(AVSpeechUtteranceMinimumSpeechRate)), top))
+    }
 
     /// A voice identifier, or `Voices.autoID` for the best available voice.
     static var voice: String {

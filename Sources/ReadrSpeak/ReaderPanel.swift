@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import ReadrKit
+import UniformTypeIdentifiers
 
 // The karaoke panel: a floating, non-activating window that reads text aloud and
 // highlights each word as it is spoken, auto-scrolling to follow.
@@ -137,6 +138,10 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private var palette = ReaderPalette.light
     private var paintedEnd = 0
     private var paintedWord: NSRange?
+    private var sleep = SleepTimer.off
+    private var sleepDeadline: Date?
+    private var sleepClock: Timer?
+    private let exporter = AudioExporter()
     private var defaultsObserver: NSObjectProtocol?
     private var appearanceObserver: NSObjectProtocol?
 
@@ -254,6 +259,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         DebugLog.write("speak", "stop (was reading: \(reading))\n  " + Thread.callStackSymbols.prefix(10).joined(separator: "\n  "))
         closeWork?.cancel()
         startWork?.cancel()
+        setSleep(.off)
         reading = false
         apple.stop()
         remote.stop()
@@ -300,6 +306,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         applyPhase(.idle)
         paint(upTo: ns.length, word: nil)
         ReadAlong.shared.end()
+        if sleep.closesWhenReadEnds { stop(); return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.stop() }
         }
@@ -430,6 +437,84 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         styleSpeedChips()
         respeakIfReading()
     }
+
+    // MARK: Sleep timer and audio file
+
+    @objc private func showMoreMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        menu.font = ReaderTheme.font(12, "Regular", system: .regular)
+        let sleepItem = NSMenuItem(title: "Sleep timer", action: nil, keyEquivalent: "")
+        if let left = SleepTimer.remaining(deadline: sleepDeadline, now: Date()) {
+            sleepItem.title = "Sleep timer - \(SleepTimer.remainingLabel(left))"
+        } else if sleep == .endOfRead {
+            sleepItem.title = "Sleep timer - end of this read"
+        }
+        let sub = NSMenu()
+        for (i, choice) in SleepTimer.allCases.enumerated() {
+            let item = NSMenuItem(title: choice.label, action: #selector(pickSleep(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = i
+            item.state = choice == sleep ? .on : .off
+            sub.addItem(item)
+        }
+        sleepItem.submenu = sub
+        menu.addItem(sleepItem)
+        menu.addItem(.separator())
+        let isRemote = remoteSettings != nil
+        let save = NSMenuItem(title: isRemote ? "Save as audio (Apple voice)\u{2026}" : "Save as audio\u{2026}",
+                              action: #selector(saveAsAudio), keyEquivalent: "")
+        save.target = self
+        save.isEnabled = !text.isEmpty && !exporter.isExporting
+        save.toolTip = isRemote ? "Files are made with the Apple voice, on this Mac. Your text is not sent to the server." : nil
+        menu.addItem(save)
+        extendMoreMenu(menu)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func pickSleep(_ sender: NSMenuItem) {
+        setSleep(SleepTimer.allCases[sender.tag])
+        if sleep != .off { Toast.show("Sleep timer: \(sleep.label.lowercased())", success: true) }
+    }
+
+    private func setSleep(_ choice: SleepTimer) {
+        sleep = choice
+        sleepClock?.invalidate()
+        sleepClock = nil
+        sleepDeadline = choice.deadline(from: Date())
+        guard sleepDeadline != nil else { return }
+        let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, SleepTimer.isExpired(deadline: self.sleepDeadline, now: Date()) else { return }
+                self.stop()
+                Toast.show("Sleep timer: stopped reading", success: true)
+            }
+        }
+        RunLoop.main.add(clock, forMode: .common)
+        sleepClock = clock
+    }
+
+    @objc private func saveAsAudio() {
+        guard !text.isEmpty, !exporter.isExporting else { return }
+        let save = NSSavePanel()
+        save.title = "Save as audio"
+        save.allowedContentTypes = [.mpeg4Audio] + (UTType("com.apple.coreaudio-format").map { [$0] } ?? [])
+        save.nameFieldStringValue = "Readr.m4a"
+        save.canCreateDirectories = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard save.runModal() == .OK, let url = save.url else { return }
+        Toast.show("Saving audio\u{2026}", success: true)
+        exporter.export(text, to: url) { error in
+            if let error {
+                Toast.show("Could not save audio: \(error.localizedDescription)", success: false, duration: 4)
+            } else {
+                Toast.show("Saved \(url.lastPathComponent)", success: true)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        }
+    }
+
+    /// Hook for more menu items (the Gist section adds its own).
+    private func extendMoreMenu(_ menu: NSMenu) {}
 
     @objc private func showVoiceMenu(_ sender: NSButton) {
         let menu = NSMenu()
@@ -884,7 +969,8 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         let underline = makeUnderlineButton()
         let compact = ghost("rectangle.compress.vertical", 15, #selector(toggleCompact), "Compact (controls only)")
         compactButton = compact
-        let right = NSStackView(views: [underline, compact])
+        let more = ghost("ellipsis.circle", 15, #selector(showMoreMenu(_:)), "Sleep timer, save as audio")
+        let right = NSStackView(views: [more, underline, compact])
         right.translatesAutoresizingMaskIntoConstraints = false
         right.orientation = .horizontal
         right.spacing = 4
