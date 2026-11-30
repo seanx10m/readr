@@ -8,6 +8,12 @@ struct SpeakSettingsView: View {
     @AppStorage(SpeakSettings.voiceKey) private var voice = Voices.autoID
     @AppStorage(SpeakSettings.rateKey) private var rate = 1.0
     @AppStorage(SpeakSettings.swishKey) private var swish = true
+    @AppStorage(SpeakSettings.textSizeKey) private var textSize = ReaderStyle.default.textSize
+    @AppStorage(SpeakSettings.lineSpacingKey) private var lineSpacing = ReaderStyle.default.lineSpacing
+    @AppStorage(SpeakSettings.letterSpacingKey) private var letterSpacing = ReaderStyle.default.letterSpacing
+    @AppStorage(SpeakSettings.wordSpacingKey) private var wordSpacing = ReaderStyle.default.wordSpacing
+    @AppStorage(SpeakSettings.readableWidthKey) private var readableWidth = ReaderStyle.default.width.rawValue
+    @AppStorage(SpeakSettings.themeKey) private var theme = ReaderStyle.default.theme.rawValue
     @State private var options = Voices.options()
     @StateObject private var provider = ProviderEditor()
 
@@ -86,6 +92,40 @@ struct SpeakSettingsView: View {
             }
 
             Section {
+                Picker("Theme", selection: $theme) {
+                    ForEach(ReaderThemeChoice.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                slider("Text size", value: $textSize, range: ReaderStyle.sizeRange, step: 1) { "\(Int($0)) pt" }
+                slider("Line spacing", value: $lineSpacing, range: ReaderStyle.lineSpacingRange, step: 1) { "\(Int($0)) pt" }
+                slider("Letter spacing", value: $letterSpacing, range: ReaderStyle.letterSpacingRange, step: 0.01) { String(format: "%.2f em", $0) }
+                slider("Word spacing", value: $wordSpacing, range: ReaderStyle.wordSpacingRange, step: 0.05) { String(format: "%.2f em", $0) }
+                Picker("Line width", selection: $readableWidth) {
+                    ForEach(ReaderWidth.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Reading panel text")
+            } footer: {
+                HStack {
+                    Text("Applies to the panel's full-text view, live. A narrower line width means shorter lines.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if ReaderStyle.current(textSize: textSize, lineSpacing: lineSpacing, letterSpacing: letterSpacing,
+                                           wordSpacing: wordSpacing, width: readableWidth, theme: theme) != .default {
+                        Button("Restore Defaults") {
+                            SpeakSettings.resetReaderStyle()
+                            textSize = ReaderStyle.default.textSize
+                            lineSpacing = ReaderStyle.default.lineSpacing
+                            letterSpacing = ReaderStyle.default.letterSpacing
+                            wordSpacing = ReaderStyle.default.wordSpacing
+                            readableWidth = ReaderStyle.default.width.rawValue
+                            theme = ReaderStyle.default.theme.rawValue
+                        }
+                    }
+                }
+            }
+
+            Section {
                 LabeledContent("Read a screen region", value: "\u{2318}\u{21E7}6")
                 LabeledContent("Read selected text", value: "\u{2318}\u{21E7}7")
                 LabeledContent("Read the clipboard", value: "\u{2318}\u{21E7}8")
@@ -98,8 +138,24 @@ struct SpeakSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: [textSize, lineSpacing, letterSpacing, wordSpacing]) { _, _ in
+            NotificationCenter.default.post(name: SpeakSettings.readerStyleChanged, object: nil)
+        }
+        .onChange(of: readableWidth) { _, _ in NotificationCenter.default.post(name: SpeakSettings.readerStyleChanged, object: nil) }
+        .onChange(of: theme) { _, _ in NotificationCenter.default.post(name: SpeakSettings.readerStyleChanged, object: nil) }
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
             options = Voices.options()
+        }
+    }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double,
+                        label: (Double) -> String) -> some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: value, in: range, step: step).frame(width: 180)
+                Text(label(value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .trailing)
+            }
         }
     }
 
