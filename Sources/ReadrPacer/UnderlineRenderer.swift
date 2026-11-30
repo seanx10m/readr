@@ -14,8 +14,10 @@ final class UnderlineRenderer {
     /// Whole-line treatments behind the bar: a tinted band, or a dim with a hole cut out.
     private let band = CALayer()
     private let dim = CAShapeLayer()
-    /// Chunk jump's faint dots above every stop; holds one sublayer per dot.
+    /// Chunk jump's faint grey dots above every stop; holds one sublayer per dot.
     private let dots = CALayer()
+    /// What the dots were last laid out for, so they are only touched when the text changes.
+    private var dotsKey: [CGRect] = []
     private weak var host: OverlayWindow?
     private(set) var isVisible = false
 
@@ -39,6 +41,7 @@ final class UnderlineRenderer {
             overlay.canvas.addSublayer(dots)
             overlay.canvas.addSublayer(bar)
             host = overlay
+            dotsKey = []   // canvas coordinates differ per screen
             overlay.orderFrontRegardless()
         }
         if shape.superlayer !== bar { bar.addSublayer(shape) }
@@ -76,7 +79,7 @@ final class UnderlineRenderer {
             CATransaction.commit()
         }
         layoutLine(line, guide: guide, colorHex: colorHex, on: overlay)
-        layoutDots(stops, weight: weight, size: markSize, colorHex: colorHex, on: overlay)
+        layoutDots(stops, weight: weight, size: markSize, on: overlay)
         if appearing { [bar, band, dim].forEach { $0.opacity = 0 } }
         let popping = pop && glide == nil && !appearing
         if popping { bar.opacity = 0 }
@@ -106,16 +109,20 @@ final class UnderlineRenderer {
         CATransaction.commit()
     }
 
-    /// A small faint dot above the middle of each stop (`stops` are global rects: the stop's
-    /// x-extent and its line's top and height), so the reader sees every place the mark will
-    /// land. Above the line, away from the underline the eye follows. They move instantly.
-    private func layoutDots(_ stops: [CGRect], weight: CGFloat, size: CGFloat, colorHex: String, on overlay: OverlayWindow) {
+    /// A small faint grey dot above the middle of each stop (`stops` are global rects: the
+    /// stop's x-extent and its line's top and height), so the reader sees every place the mark
+    /// will land. Grey and fixed on purpose: they are a map of the page, not a second mark,
+    /// so nothing about them changes as the hand moves.
+    private func layoutDots(_ stops: [CGRect], weight: CGFloat, size: CGFloat, on overlay: OverlayWindow) {
+        dots.opacity = stops.isEmpty ? 0 : Self.dotOpacity
+        guard stops != dotsKey else { return }
+        dotsKey = stops
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         var pool = dots.sublayers ?? []
         while pool.count < stops.count { let l = CALayer(); dots.addSublayer(l); pool.append(l) }
-        let color = NSColor(hex: colorHex).cgColor
+        let color = Self.dotColor
         for (i, l) in pool.enumerated() {
             guard i < stops.count else { l.isHidden = true; continue }
             let r = CGRect(origin: overlay.canvasPoint(fromGlobal: stops[i].origin), size: stops[i].size)
@@ -124,7 +131,6 @@ final class UnderlineRenderer {
             l.backgroundColor = color
             l.isHidden = false
         }
-        dots.opacity = stops.isEmpty ? 0 : Self.dotOpacity
     }
 
     /// The dot over a stop (both in the same coordinates, y down): centered, just above the line.
@@ -134,7 +140,9 @@ final class UnderlineRenderer {
         return CGRect(x: stop.midX - d / 2, y: stop.minY - gap - d, width: d, height: d)
     }
 
-    static let dotOpacity: Float = 0.45
+    static let dotOpacity: Float = 0.55
+    /// Mid grey reads on light and dark pages alike.
+    static let dotColor = NSColor(white: 0.55, alpha: 1).cgColor
 
     /// Where the mark sits, in canvas points. (x, y) is the underline's top-left; the
     /// line's top and height place the marks that sit above or around the words.

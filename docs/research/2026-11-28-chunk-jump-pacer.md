@@ -79,9 +79,10 @@ Two looks for the jump, under Settings -> Pacer -> Jump:
   Real saccades run roughly straight along the line, so the arc is a visual cue for "jump", not a model of the eye.
 - **Appear**: the mark is simply there at the next stop and fades in over 70 ms, with no motion.
 
-Small faint dots above the line mark every stop, plus the next line's first stop when the mark is on the last one.
+Small faint grey dots sit above every stop on every line the guide has read, and they never move or change while the hand moves.
 With a hand-driven finger the reader always knows where the guide goes next; a jumping mark takes that away, and the dots give it back.
-They sit above the line, away from the underline the eye follows, so they do not compete with the mark.
+They sit above the line, away from the underline the eye follows, and are grey, not the mark's color, so they read as a map of the page rather than a second mark.
+Sean found anything that pops up or changes as you read distracting, which is why they are static.
 They can be turned off (Show the stops).
 
 All three work with every mark (Underline, Pointer, Dot, Highlight, Box, Driver) and every guide (Underline, Band, Spotlight); the band and spotlight still cover the whole line.
