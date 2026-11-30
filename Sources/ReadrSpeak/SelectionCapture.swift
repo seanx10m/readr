@@ -14,15 +14,31 @@ enum SelectionCapture {
         let text: String
         /// Screen bounds of the selected range (global points, y down), when the app reports them.
         let bounds: CGRect?
+        /// For AX selections: where the selection starts in the element's text, and the
+        /// element, so word rects can be asked for. Nil for the Cmd+C fallback.
+        var axStart: Int? = nil
+        var provider: WordBoundsProvider? = nil
     }
 
     /// The selected text, or nil when nothing is selected.
     static func read() async -> Selection? {
         if let el = AXText.focusedElement(), let text = AXText.selectedText(in: el),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return Selection(text: text, bounds: selectionBounds(in: el))
+            var sel = Selection(text: text, bounds: selectionBounds(in: el))
+            // Word geometry only when the reported range matches the text (UTF-16 length).
+            if let range: AXValue = AXText.attribute(el, kAXSelectedTextRangeAttribute), let r = cfRange(range),
+               r.length == text.utf16.count, r.location >= 0 {
+                sel.axStart = r.location
+                sel.provider = AXElementBounds(el)
+            }
+            return sel
         }
         return await copyViaPasteboard().map { Selection(text: $0, bounds: nil) }
+    }
+
+    private static func cfRange(_ v: AXValue) -> CFRange? {
+        var r = CFRange()
+        return AXValueGetValue(v, .cfRange, &r) ? r : nil
     }
 
     private static func selectionBounds(in el: AXUIElement) -> CGRect? {

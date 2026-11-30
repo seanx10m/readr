@@ -79,13 +79,36 @@ public final class SpeakFeature: ReadrFeature {
         if let selection = await SelectionCapture.read() {
             let text = TextFlow.reflow(selection.text)
             guard !text.isEmpty else { return }
-            panel.present(text, title: "Selected text", source: source,
+            let words = axWords(for: text, selection: selection)
+            panel.present(text, title: "Selected text", source: source, words: words ?? [],
                           readAlong: .selection(bounds: selection.bounds))
         } else if panel.isReading {
             panel.stop()
         } else {
             Toast.show("Nothing selected - select some text first", success: false)
         }
+    }
+
+    /// Exact word rects from Accessibility for the read-along underline, or nil to use OCR.
+    /// Skipped when the app is known to report bad bounds, when Accessibility gave no
+    /// element, when the panel would restyle the text (inline Markdown), or when too few
+    /// words got a plausible rect.
+    private func axWords(for text: String, selection: SelectionCapture.Selection) -> [ReadAlong.Word]? {
+        let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        guard ReadAlong.shared.isEnabled, !AXWordGeometry.isKnownNonAX(bundleID: bundle),
+              let start = selection.axStart, let provider = selection.provider,
+              parseInline(text).text == text else {
+            DebugLog.write("read-along", "geometry source: OCR (no AX word geometry for \(bundle ?? "?"))")
+            return nil
+        }
+        let t0 = Date()
+        let words = AXWordGeometry.words(spoken: text, selectedText: selection.text, selectionStart: start,
+                                         selectionBounds: selection.bounds, provider: provider)
+        DebugLog.write("read-along", words.map {
+            String(format: "geometry source: AX, %d of %d words placed in %.3fs",
+                   $0.filter { $0.screenRect != nil }.count, $0.count, Date().timeIntervalSince(t0))
+        } ?? "geometry source: OCR (AX rects missing or implausible in \(bundle ?? "?"))")
+        return words
     }
 
     /// Cmd+Shift+8: clipboard text, or OCR of a copied image (a screenshot, a photo).
