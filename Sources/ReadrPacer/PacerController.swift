@@ -281,11 +281,18 @@ final class PacerController {
             self.engine = e
             self.phase = .active
             self.installStepTap()
+            Self.announceActive(at: self.startPoint)
             let wait = Int((CACurrentMediaTime() - armedAt) * 1000)
             DebugLog.write("pacer", "active, \(lines.count) lines, read took \(wait) ms, pointer \(BackgroundCursor.isVisible ? "VISIBLE" : "hidden")")
             self.drawnLine = -1
             self.draw(appearing: true)
         }
+    }
+
+    /// Tells anyone listening (the first-run tutorial) that the guide came up here.
+    private static func announceActive(at p: CGPoint) {
+        NotificationCenter.default.post(name: ReadrNotification.pacerDidActivate, object: nil,
+                                        userInfo: ["x": Double(p.x), "y": Double(p.y)])
     }
 
     private func deactivate() {
@@ -342,6 +349,7 @@ final class PacerController {
             }
             self.engine = e
             self.phase = .active
+            Self.announceActive(at: p)
             self.drawnLine = -1
             self.draw(appearing: true)
             let recorder = folder.map { f in Task { await Self.record(around: p, to: f) } }

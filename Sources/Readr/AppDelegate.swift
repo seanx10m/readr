@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let features: [ReadrFeature] = [SpeakFeature(), PacerFeature()]
     private var statusItem: NSStatusItem!
     private lazy var settings = SettingsWindowController(features: features)
+    private lazy var tutorial = TutorialWindowController(features: features) { [weak self] in self?.settings.show() }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(
@@ -34,11 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         DebugLog.write("app", "launched \(version), \(perms)")
 
-        // First launch: open Settings so the permissions each feature needs are in view.
-        if !UserDefaults.standard.bool(forKey: "general.launchedBefore") {
-            UserDefaults.standard.set(true, forKey: "general.launchedBefore")
-            settings.show()
-        }
+        // First launch: a short practice window teaches the gesture, then opens Settings.
+        if FirstRun.consume() == .showTutorial { tutorial.show() }
     }
 
     // Opening the app again (Finder, Spotlight, `open`) while it runs shows Settings.
@@ -60,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             feature.menuItems().forEach(menu.addItem)
             menu.addItem(.separator())
         }
+        menu.addItem(ClosureMenuItem("Pacer tutorial\u{2026}") { [weak self] in self?.tutorial.show() })
         menu.addItem(ClosureMenuItem("Settings\u{2026}", key: ",") { [weak self] in self?.settings.show() })
         menu.addItem(ClosureMenuItem("Quit Readr", key: "q") { NSApp.terminate(nil) })
     }
