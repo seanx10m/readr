@@ -45,6 +45,15 @@ enum ReaderTheme {
 /// Text view that reports the character index of a click instead of selecting.
 final class ClickableTextView: NSTextView {
     var onClickIndex: ((Int) -> Void)?
+    /// Lines never get wider than this; the text centers in the view. `nil` fills it.
+    var maxLineWidth: CGFloat? { didSet { needsLayout = true } }
+
+    override func layout() {
+        let inset = maxLineWidth.map { max(0, (bounds.width - $0) / 2).rounded() } ?? 0
+        if textContainerInset.width != inset { textContainerInset = NSSize(width: inset, height: textContainerInset.height) }
+        super.layout()
+    }
+
     override func mouseDown(with event: NSEvent) {
         onClickIndex?(characterIndexForInsertion(at: convert(event.locationInWindow, from: nil)))
     }
@@ -119,6 +128,17 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private var pauseButtons: [NSButton] = []
     private var speedChips: [NSButton] = []
     private var underlineButtons: [NSButton] = []
+    // Surfaces that follow the theme.
+    private var surfaces: [NSView] = []
+    private var bars: [NSView] = []
+    private var rules: [NSView] = []
+    private var ghosts: [NSButton] = []
+    private var style = SpeakSettings.readerStyle
+    private var palette = ReaderPalette.light
+    private var paintedEnd = 0
+    private var paintedWord: NSRange?
+    private var defaultsObserver: NSObjectProtocol?
+    private var appearanceObserver: NSObjectProtocol?
 
     private var text = ""
     private var ns: NSString = ""
@@ -151,6 +171,19 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
                 self.applyPhase(p)
             }
         }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: SpeakSettings.readerStyleChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshStyleIfChanged() }
+        }
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if SpeakSettings.readerStyle.theme == .system { self?.applyStyle() } }
+        }
+    }
+
+    deinit {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+        if let appearanceObserver { DistributedNotificationCenter.default().removeObserver(appearanceObserver) }
     }
 
     // MARK: Public
@@ -203,8 +236,12 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         sentenceStarts = Self.sentenceStarts(in: ns)
 
         if panel == nil { buildWindow() }
-        caption.attributedStringValue = captionString(title: title, source: source)
-        textView.textStorage?.setAttributedString(styled())
+        captionTitle = title
+        captionSource = source
+        paintedEnd = 0
+        paintedWord = nil
+        style = SpeakSettings.readerStyle
+        applyStyle()
         textView.scroll(.zero)
         styleControls()
         applyMode()
@@ -272,21 +309,23 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
 
     /// Spoken trail in full ink up to `end`, the current word filled and underlined in teal.
     private func paint(upTo end: Int, word: NSRange?) {
+        paintedEnd = end
+        paintedWord = word
         guard let ts = textView?.textStorage, ts.length > 0 else { return }
         let full = NSRange(location: 0, length: ts.length)
         ts.beginEditing()
         ts.removeAttribute(.backgroundColor, range: full)
         ts.removeAttribute(.underlineStyle, range: full)
         ts.removeAttribute(.underlineColor, range: full)
-        ts.addAttribute(.foregroundColor, value: ReaderTheme.gray60, range: full)
+        ts.addAttribute(.foregroundColor, value: palette.upcoming, range: full)
         let trail = min(end, ts.length)
         if trail > 0 {
-            ts.addAttribute(.foregroundColor, value: ReaderTheme.gray100, range: NSRange(location: 0, length: trail))
+            ts.addAttribute(.foregroundColor, value: palette.spoken, range: NSRange(location: 0, length: trail))
         }
         if let word, NSMaxRange(word) <= ts.length {
-            ts.addAttribute(.backgroundColor, value: ReaderTheme.teal10, range: word)
+            ts.addAttribute(.backgroundColor, value: palette.wordFill, range: word)
             ts.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: word)
-            ts.addAttribute(.underlineColor, value: ReaderTheme.teal70, range: word)
+            ts.addAttribute(.underlineColor, value: palette.accent, range: word)
         }
         ts.endEditing()
     }
@@ -511,11 +550,11 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
 
     private func captionString(title: String, source: String?) -> NSAttributedString {
         let s = NSMutableAttributedString(string: title, attributes: [
-            .font: ReaderTheme.font(16, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.gray100,
+            .font: ReaderTheme.font(16, "SemiBold", system: .semibold), .foregroundColor: palette.spoken,
         ])
         if let source, !source.isEmpty {
             s.append(NSAttributedString(string: "   \(source)", attributes: [
-                .font: ReaderTheme.font(13, "Regular", system: .regular), .foregroundColor: ReaderTheme.gray60,
+                .font: ReaderTheme.font(13, "Regular", system: .regular), .foregroundColor: palette.upcoming,
             ]))
         }
         return s
@@ -534,11 +573,11 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
             let big = b.tag == 1
             let pt: CGFloat = big ? 24 : 18
             b.layer?.removeAnimation(forKey: "wait")
-            b.contentTintColor = ReaderTheme.teal70
+            b.contentTintColor = palette.accent
             switch phase {
             case .failed(let message):
                 b.image = symbol(big ? "play.fill" : "exclamationmark.triangle.fill", pt, .medium)
-                b.contentTintColor = big ? ReaderTheme.teal70 : ReaderTheme.alert
+                b.contentTintColor = big ? palette.accent : ReaderTheme.alert
                 b.toolTip = "\(message). Read with the Apple voice (Space)"
             case .generating(let buffering) where !big:
                 // Compact mode has no header: the pause button itself says the voice is loading.
@@ -600,7 +639,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private func styleSpeedChips() {
         for chip in speedChips {
             chip.attributedTitle = NSAttributedString(string: SpeakSettings.label(forRate: SpeakSettings.rate) + " ", attributes: [
-                .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.gray80,
+                .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: palette.control,
             ])
         }
     }
@@ -616,14 +655,14 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private func styleVoiceChip() {
         if let r = remoteSettings {
             voiceChip?.attributedTitle = NSAttributedString(string: " \(r.voice) ", attributes: [
-                .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.gray80,
+                .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: palette.control,
             ])
             voiceChip?.toolTip = "Voice: \(r.voice) on \(r.provider.label) (\(r.model))"
             return
         }
         let name = Voices.resolve(SpeakSettings.voice)?.name ?? "System voice"
         voiceChip?.attributedTitle = NSAttributedString(string: " " + name + " ", attributes: [
-            .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.gray80,
+            .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: palette.control,
         ])
         voiceChip?.toolTip = "Voice: \(Voices.displayName(SpeakSettings.voice))"
     }
@@ -631,7 +670,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private func styleUnderlineButtons() {
         let on = ReadAlong.shared.isEnabled
         for b in underlineButtons {
-            b.contentTintColor = on ? ReaderTheme.teal70 : ReaderTheme.gray50
+            b.contentTintColor = on ? palette.accent : ReaderTheme.gray50
             b.toolTip = on ? "Underline on screen: on" : "Underline on screen: off"
         }
     }
@@ -641,24 +680,44 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         compactButton?.toolTip = "Compact (controls only)"
     }
 
-    private func styled() -> NSMutableAttributedString {
-        let para = NSMutableParagraphStyle()
-        para.lineSpacing = 4
-        para.paragraphSpacing = 7
-        let attr = NSMutableAttributedString(string: text, attributes: [
-            .font: ReaderTheme.font(18, "Medium", system: .medium),
-            .foregroundColor: ReaderTheme.gray60,
-            .paragraphStyle: para,
-        ])
-        // Only fonts here: the karaoke repaint owns the colors, and fonts survive it.
-        let bold = ReaderTheme.font(18, "SemiBold", system: .semibold)
-        let italic = NSFontManager.shared.convert(ReaderTheme.font(18, "Medium", system: .medium), toHaveTrait: .italicFontMask)
-        let code = NSFont.monospacedSystemFont(ofSize: 16, weight: .medium)
-        for (r, kind) in runs where NSMaxRange(r) <= attr.length {
-            attr.addAttribute(.font, value: kind == .bold ? bold : kind == .italic ? italic : code, range: r)
-        }
-        return attr
+    // MARK: Theme and typography
+
+    /// Test hooks: the text size on screen, and the live-update path without waiting on notifications.
+    var textFontSize: CGFloat? { (textView?.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize }
+    func refreshStyleForTesting() { refreshStyleIfChanged() }
+
+    private func refreshStyleIfChanged() {
+        let now = SpeakSettings.readerStyle
+        guard now != style else { return }
+        style = now
+        applyStyle()
     }
+
+    /// Sets the palette, typography and line width on the open panel and repaints the
+    /// karaoke state, so a settings change shows at once.
+    private func applyStyle() {
+        let systemIsDark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        palette = style.theme.palette(systemIsDark: systemIsDark)
+        panel?.appearance = NSAppearance(named: style.theme.isDark(systemIsDark: systemIsDark) ? .darkAqua : .aqua)
+        for v in surfaces {
+            v.layer?.backgroundColor = palette.paper.cgColor
+            v.layer?.borderColor = palette.rule.cgColor
+        }
+        for v in bars { v.layer?.backgroundColor = palette.bar.cgColor }
+        for v in rules { v.layer?.backgroundColor = palette.rule.cgColor }
+        for b in ghosts { b.contentTintColor = palette.control }
+        guard let textView else { return }
+        textView.maxLineWidth = style.width.maxLineWidth
+        textView.textStorage?.setAttributedString(
+            style.attributed(text: text, runs: runs, foreground: palette.upcoming))
+        paint(upTo: paintedEnd, word: paintedWord)
+        if let word = paintedWord, reading { textView.scrollRangeToVisible(word) }
+        styleControls()
+        caption?.attributedStringValue = captionString(title: captionTitle, source: captionSource)
+    }
+
+    private var captionTitle = ""
+    private var captionSource: String?
 
     // MARK: Building
 
@@ -669,8 +728,9 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         b.image = symbol(sym, pt, .medium)
         b.imagePosition = .imageOnly
         b.imageScaling = .scaleNone
-        b.contentTintColor = ReaderTheme.gray80
+        b.contentTintColor = palette.control
         b.toolTip = tip
+        ghosts.append(b)
         b.widthAnchor.constraint(equalToConstant: pt + 13).isActive = true
         b.heightAnchor.constraint(equalToConstant: pt + 13).isActive = true
         return b
@@ -681,7 +741,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         let b = NSButton(title: "", target: self, action: #selector(togglePause))
         b.translatesAutoresizingMaskIntoConstraints = false
         b.isBordered = false
-        b.contentTintColor = ReaderTheme.teal70
+        b.contentTintColor = palette.accent
         b.imagePosition = .imageOnly
         b.imageScaling = .scaleNone
         b.keyEquivalent = " "
@@ -700,8 +760,9 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         b.image = symbol("chevron.down", 9, .semibold)
         b.imagePosition = .imageRight
         b.imageScaling = .scaleNone
-        b.contentTintColor = ReaderTheme.gray80
+        b.contentTintColor = palette.control
         b.toolTip = "Reading speed"
+        ghosts.append(b)
         speedChips.append(b)
         return b
     }
@@ -723,22 +784,22 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.appearance = NSAppearance(named: .aqua)   // hold the light ReaderTheme theme in dark mode
         panel.delegate = self
         self.panel = panel
         fullView = buildFullView()
         compactView = buildCompactView()
-        styleControls()
+        applyStyle()
     }
 
     private func surface(radius: CGFloat) -> NSView {
         let v = NSView()
         v.wantsLayer = true
-        v.layer?.backgroundColor = ReaderTheme.paper.cgColor
+        v.layer?.backgroundColor = palette.paper.cgColor
+        surfaces.append(v)
         v.layer?.cornerRadius = radius
         v.layer?.masksToBounds = true
         v.layer?.borderWidth = 1
-        v.layer?.borderColor = ReaderTheme.gray40.cgColor
+        v.layer?.borderColor = palette.rule.cgColor
         return v
     }
 
@@ -771,7 +832,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         fallbackButton = NSButton(title: "", target: self, action: #selector(useAppleVoice))
         fallbackButton.isBordered = false
         fallbackButton.attributedTitle = NSAttributedString(string: "Use Apple voice", attributes: [
-            .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: ReaderTheme.teal70,
+            .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: palette.accent,
         ])
         fallbackButton.toolTip = "Read the rest with the Apple voice"
         statusRow = NSStackView(views: [generating, errorLabel, fallbackButton])
@@ -814,7 +875,8 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         voiceChip.image = symbol("person.wave.2", 12, .medium)
         voiceChip.imagePosition = .imageLeft
         voiceChip.imageScaling = .scaleNone
-        voiceChip.contentTintColor = ReaderTheme.gray80
+        voiceChip.contentTintColor = palette.control
+        ghosts.append(voiceChip)
         voiceChip.lineBreakMode = .byTruncatingTail
         voiceChip.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         bar.addSubview(voiceChip)
@@ -971,7 +1033,8 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private func tintedBar() -> NSView {
         let v = NSView()
         v.wantsLayer = true
-        v.layer?.backgroundColor = ReaderTheme.gray10.cgColor
+        v.layer?.backgroundColor = palette.bar.cgColor
+        bars.append(v)
         v.translatesAutoresizingMaskIntoConstraints = false
         return v
     }
@@ -979,7 +1042,8 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private func rule() -> NSView {
         let v = NSView()
         v.wantsLayer = true
-        v.layer?.backgroundColor = ReaderTheme.gray40.cgColor
+        v.layer?.backgroundColor = palette.rule.cgColor
+        rules.append(v)
         v.translatesAutoresizingMaskIntoConstraints = false
         return v
     }
