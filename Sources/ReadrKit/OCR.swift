@@ -27,6 +27,16 @@ public struct OCRLine: Sendable, Equatable {
     }
 }
 
+/// A paragraph as Vision's document model groups it: lines in reading order, so a
+/// multi-column page comes out column by column. Boxes are normalized, origin bottom-left.
+public struct OCRParagraph: Sendable, Equatable {
+    public let lines: [OCRLine]
+
+    public init(lines: [OCRLine]) {
+        self.lines = lines
+    }
+}
+
 /// On-device text recognition (Vision). Synchronous and CPU-heavy: call it off the main thread.
 public enum OCR {
     /// Lines in Vision's reading order. `languages` nil means automatic detection.
@@ -53,6 +63,49 @@ public enum OCR {
             guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
             return OCRLine(text: text, box: obs.boundingBox, words: words ? wordBoxes(cand) : [])
         }
+    }
+
+    /// Paragraphs in true reading order, with per-word boxes, from Vision's document
+    /// request (macOS 26+). Nil when the request is unavailable, fails, or finds nothing:
+    /// callers then fall back to `recognize(_:words:)`.
+    public static func recognizeParagraphs(_ image: CGImage) async -> [OCRParagraph]? {
+        guard #available(macOS 26, *) else { return nil }
+        return await documentParagraphs(image)
+    }
+
+    @available(macOS 26, *)
+    private static func documentParagraphs(_ image: CGImage) async -> [OCRParagraph]? {
+        var req = RecognizeDocumentsRequest()
+        req.textRecognitionOptions.automaticallyDetectLanguage = true
+        req.textRecognitionOptions.useLanguageCorrection = true
+        req.barcodeDetectionOptions.enabled = false
+        guard let observations = try? await req.perform(on: image) else { return nil }
+        var out: [OCRParagraph] = []
+        for obs in observations {
+            let container = obs.document
+            var texts = container.paragraphs
+            if texts.isEmpty { texts = [container.text] }
+            for para in texts {
+                let lines: [OCRLine] = para.lines.compactMap { line in
+                    guard let cand = line.topCandidates(1).first else { return nil }
+                    guard !cand.string.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                    return OCRLine(text: cand.string, box: line.boundingBox.cgRect, words: wordBoxes(cand))
+                }
+                if !lines.isEmpty { out.append(OCRParagraph(lines: lines)) }
+            }
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    @available(macOS 26, *)
+    private static func wordBoxes(_ cand: RecognizedText) -> [OCRWord] {
+        let s = cand.string
+        var out: [OCRWord] = []
+        s.enumerateSubstrings(in: s.startIndex..<s.endIndex, options: .byWords) { word, range, _, _ in
+            guard let word, let box = cand.boundingBox(for: range) else { return }
+            out.append(OCRWord(text: word, box: box.boundingBox.cgRect))
+        }
+        return out
     }
 
     private static func wordBoxes(_ cand: VNRecognizedText) -> [OCRWord] {

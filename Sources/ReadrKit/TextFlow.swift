@@ -49,6 +49,33 @@ public enum TextFlow {
         return (out, words)
     }
 
+    /// Prose from Vision's document paragraphs (already in reading order, columns
+    /// separated): lines inside a paragraph are joined, list items keep their own line,
+    /// and every paragraph break becomes a blank line, which the speaker pauses on.
+    public static func proseWithWords(fromParagraphs paragraphs: [OCRParagraph]) -> (text: String, words: [PlacedWord]) {
+        var out = ""
+        var words: [PlacedWord] = []
+        for para in paragraphs {
+            var started = false
+            for line in para.lines {
+                let text = clean(line.text)
+                guard !text.isEmpty else { continue }
+                if out.isEmpty {
+                    out = text
+                } else if !started {
+                    out += "\n\n" + text
+                } else if isListItem(text) {
+                    out += "\n" + text
+                } else {
+                    out = join(out, text)
+                }
+                started = true
+                words += place(line, in: out)
+            }
+        }
+        return (out, words)
+    }
+
     /// Ranges of `line`'s OCR words, given that the cleaned line text is the tail of `out`.
     private static func place(_ line: OCRLine, in out: String) -> [PlacedWord] {
         let outNS = out as NSString

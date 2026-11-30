@@ -29,7 +29,13 @@ enum ScreenRegion {
         }
         let image = grab.image
         let flow = await Task.detached(priority: .userInitiated) {
-            TextFlow.proseWithWords(from: OCR.recognize(image, words: true))
+            // Vision's document request (macOS 26+) reads columns and paragraphs in order;
+            // the classic line request covers older systems and any failure.
+            if let paragraphs = await OCR.recognizeParagraphs(image) {
+                let flow = TextFlow.proseWithWords(fromParagraphs: paragraphs)
+                if !flow.text.isEmpty { return flow }
+            }
+            return TextFlow.proseWithWords(from: OCR.recognize(image, words: true))
         }.value
         guard !flow.text.isEmpty else { return .noText }
         // Map OCR boxes against the rect actually captured (clipped to its display).
