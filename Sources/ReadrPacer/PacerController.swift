@@ -129,7 +129,7 @@ final class PacerController {
     }
 
     private func removeStepTap() {
-        if let stepTap { CGEvent.tapEnable(tap: stepTap, enable: false) }
+        if let stepTap { CGEvent.tapEnable(tap: stepTap, enable: false); CFMachPortInvalidate(stepTap) }
         if let stepSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), stepSource, .commonModes) }
         stepTap = nil; stepSource = nil
         swallowedKeys = []
