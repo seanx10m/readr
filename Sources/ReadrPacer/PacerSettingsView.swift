@@ -24,6 +24,7 @@ struct PacerSettingsView: View {
     @AppStorage(K.chunkWords) private var chunkWords: Double = d(K.chunkWords)
     @AppStorage(K.chunkMotion) private var chunkMotion: String = d(K.chunkMotion)
     @AppStorage(K.showStops) private var showStops: Bool = d(K.showStops)
+    @AppStorage(K.focusLines) private var focusLines: Int = d(K.focusLines)
 
     /// True when every setting matches its default, so Restore Defaults has nothing to do.
     private var allDefault: Bool {
@@ -33,7 +34,7 @@ struct PacerSettingsView: View {
             K.pushToNextLine: push, K.reach: reach, K.lineLock: lineLock, K.color: color,
             K.weight: weight, K.autoLineReturn: autoLineReturn, K.flickToNextLine: flick,
             K.readAlong: readAlong, K.markSize: markSize, K.chunkWords: chunkWords,
-            K.chunkMotion: chunkMotion, K.showStops: showStops,
+            K.chunkMotion: chunkMotion, K.showStops: showStops, K.focusLines: focusLines,
         ]
         return now.allSatisfy { k, v in (d[k] as? AnyHashable) == v }
     }
@@ -82,6 +83,14 @@ struct PacerSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(guideHelp).font(.caption).foregroundStyle(.secondary)
+                if guide == PacerGuide.spotlight.rawValue {
+                    Picker("Lines shown", selection: $focusLines) {
+                        Text("1").tag(1); Text("3").tag(3); Text("5").tag(5)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("How many lines stay clear: the current one, plus one or two on each side.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Picker("Moves", selection: $style) {
                     Text("Smoothly").tag(PacerStyle.finger.rawValue)
                     Text("Word by word").tag(PacerStyle.word.rawValue)

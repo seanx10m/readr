@@ -29,7 +29,7 @@ final class UnderlineRenderer {
     func show(x: CGFloat, y: CGFloat, width: CGFloat, weight: CGFloat, colorHex: String,
               glide: TimeInterval? = nil, pop: Bool = false, hop: Bool = false,
               stops: [CGRect] = [], opacity: Float = 0.92,
-              line: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline,
+              line: CGRect? = nil, focus: CGRect? = nil, guide: PacerGuide = .underline, mark: PacerMark = .underline,
               markSize: CGFloat = 1) {
         guard let overlay = Self.overlay(for: CGPoint(x: x + width / 2, y: y)) else { return }
         let appearing = !isVisible
@@ -78,7 +78,7 @@ final class UnderlineRenderer {
             Self.drawMark(mark, in: shape, size: frame.size, weight: weight * markSize, color: NSColor(hex: colorHex))
             CATransaction.commit()
         }
-        layoutLine(line, guide: guide, colorHex: colorHex, on: overlay)
+        layoutLine(focus ?? line, lineHeight: line?.height ?? 0, guide: guide, colorHex: colorHex, on: overlay)
         layoutDots(stops, weight: weight, size: markSize, on: overlay)
         if appearing { [bar, band, dim].forEach { $0.opacity = 0 } }
         let popping = pop && glide == nil && !appearing
@@ -216,13 +216,21 @@ final class UnderlineRenderer {
         layer.path = path
     }
 
+    /// The clear rect for a line (or a block of lines, for Spotlight's line window), padded by a
+    /// single line's height (not the block's) so
+    /// ascenders and descenders stay inside. One rect, so a multi-line hole is one smooth shape.
+    static func holeRect(_ r: CGRect, lineHeight: CGFloat) -> CGRect {
+        r.insetBy(dx: -max(3, lineHeight * 0.35), dy: -max(3, lineHeight * 0.35))
+    }
+
+    static func holeRadius(_ r: CGRect) -> CGFloat { min(6, r.height / 4) }
+
     /// Places the band and the spotlight's hole on `line`, padded so ascenders and
     /// descenders stay inside. Both follow the bar's animation, so line changes glide.
-    private func layoutLine(_ line: CGRect?, guide: PacerGuide, colorHex: String, on overlay: OverlayWindow) {
+    private func layoutLine(_ line: CGRect?, lineHeight: CGFloat, guide: PacerGuide, colorHex: String, on overlay: OverlayWindow) {
         guard let line, guide != .underline else { return }
         let o = overlay.canvasPoint(fromGlobal: line.origin)
-        let pad = max(3, line.height * 0.35)
-        let r = CGRect(x: o.x - pad, y: o.y - pad, width: line.width + pad * 2, height: line.height + pad * 2)
+        let r = Self.holeRect(CGRect(origin: o, size: line.size), lineHeight: lineHeight)
         switch guide {
         case .band:
             band.backgroundColor = NSColor(hex: colorHex).withAlphaComponent(0.22).cgColor
@@ -234,7 +242,8 @@ final class UnderlineRenderer {
             dim.fillColor = NSColor.black.withAlphaComponent(0.55).cgColor
             let path = CGMutablePath()
             path.addRect(overlay.canvas.bounds)
-            path.addRoundedRect(in: r, cornerWidth: min(6, r.height / 4), cornerHeight: min(6, r.height / 4))
+            let radius = Self.holeRadius(r)
+            path.addRoundedRect(in: r, cornerWidth: radius, cornerHeight: radius)
             dim.path = path
         case .underline:
             break
