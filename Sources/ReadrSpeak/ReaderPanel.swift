@@ -138,6 +138,17 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
     private var palette = ReaderPalette.light
     private var paintedEnd = 0
     private var paintedWord: NSRange?
+    // Gist: a card over the text with an on-device summary and optional quiz.
+    private var gistCard: NSView!
+    private var gistText: NSTextView!
+    private var gistButton: NSButton!
+    private var gistQuizButton: NSButton!
+    private var gistBullets: [String] = []
+    private var gistQuestions: [QuizQuestion] = []
+    private var gistAnswersShown = false
+    private var gistStatus: String?
+    private var gistTask: Task<Void, Never>?
+    private var gistFor = ""
     private var sleep = SleepTimer.off
     private var sleepDeadline: Date?
     private var sleepClock: Timer?
@@ -245,6 +256,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         captionSource = source
         paintedEnd = 0
         paintedWord = nil
+        if gistFor != text { hideGist(); gistBullets = []; gistQuestions = []; gistStatus = nil; gistFor = "" }
         style = SpeakSettings.readerStyle
         applyStyle()
         textView.scroll(.zero)
@@ -260,6 +272,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         closeWork?.cancel()
         startWork?.cancel()
         setSleep(.off)
+        hideGist()
         reading = false
         apple.stop()
         remote.stop()
@@ -307,6 +320,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         paint(upTo: ns.length, word: nil)
         ReadAlong.shared.end()
         if sleep.closesWhenReadEnds { stop(); return }
+        if gistCard?.isHidden == false { return }       // the gist is open: stay until the user closes it
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.stop() }
         }
@@ -799,6 +813,7 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         if let word = paintedWord, reading { textView.scrollRangeToVisible(word) }
         styleControls()
         caption?.attributedStringValue = captionString(title: captionTitle, source: captionSource)
+        if gistCard != nil { renderGist() }
     }
 
     private var captionTitle = ""
@@ -969,8 +984,10 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         let underline = makeUnderlineButton()
         let compact = ghost("rectangle.compress.vertical", 15, #selector(toggleCompact), "Compact (controls only)")
         compactButton = compact
+        gistButton = ghost("sparkles", 15, #selector(toggleGist), "Gist: a short summary, made on this Mac")
+        gistButton.isHidden = !Gist.isAvailable
         let more = ghost("ellipsis.circle", 15, #selector(showMoreMenu(_:)), "Sleep timer, save as audio")
-        let right = NSStackView(views: [more, underline, compact])
+        let right = NSStackView(views: [gistButton, more, underline, compact])
         right.translatesAutoresizingMaskIntoConstraints = false
         right.orientation = .horizontal
         right.spacing = 4
@@ -995,6 +1012,8 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
         textView = tv
         scroll.documentView = tv
         root.addSubview(scroll)
+
+        buildGistCard(in: root, below: header, above: bar)
 
         let grip = ResizeGrip()
         grip.minSize = Self.fullMinSize
@@ -1093,6 +1112,168 @@ final class ReaderPanel: NSObject, NSWindowDelegate {
             row.centerYAnchor.constraint(equalTo: root.centerYAnchor),
         ])
         return root
+    }
+
+    // MARK: Gist
+
+    private func buildGistCard(in root: NSView, below header: NSView, above bar: NSView) {
+        let card = NSView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.wantsLayer = true
+        card.isHidden = true
+        root.addSubview(card)
+        gistCard = card
+
+        let scroll = NSScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        let tv = NSTextView()
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.drawsBackground = false
+        tv.textContainerInset = NSSize(width: 0, height: 6)
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.autoresizingMask = [.width]
+        tv.textContainer?.widthTracksTextView = true
+        scroll.documentView = tv
+        gistText = tv
+        card.addSubview(scroll)
+
+        let quiz = NSButton(title: "", target: self, action: #selector(gistQuizAction))
+        quiz.translatesAutoresizingMaskIntoConstraints = false
+        quiz.isBordered = false
+        gistQuizButton = quiz
+        let close = NSButton(title: "", target: self, action: #selector(toggleGist))
+        close.translatesAutoresizingMaskIntoConstraints = false
+        close.isBordered = false
+        close.identifier = NSUserInterfaceItemIdentifier("gistClose")
+        let row = NSStackView(views: [quiz, close])
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.orientation = .horizontal
+        row.spacing = 18
+        card.addSubview(row)
+
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: header.bottomAnchor),
+            card.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            card.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: card.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: Self.gutter),
+            scroll.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -Self.gutter),
+            scroll.bottomAnchor.constraint(equalTo: row.topAnchor, constant: -4),
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: Self.gutter),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            row.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        renderGist()
+    }
+
+    /// Shows the gist card (making the summary the first time), or hides it.
+    @objc private func toggleGist() {
+        guard Gist.isAvailable else { return }
+        if gistCard.isHidden { showGist() } else { hideGist() }
+    }
+
+    private func showGist() {
+        closeWork?.cancel()         // a read that just ended must not close the panel under the card
+        gistCard.isHidden = false
+        if gistFor != text {
+            gistFor = text
+            gistBullets = []
+            gistQuestions = []
+            gistAnswersShown = false
+            gistStatus = "Summarizing on this Mac\u{2026}"
+            let source = text
+            gistTask?.cancel()
+            gistTask = Task { @MainActor [weak self] in
+                do {
+                    let bullets = try await Gist.summarize(source)
+                    guard let self, self.gistFor == source, !Task.isCancelled else { return }
+                    self.gistBullets = bullets
+                    self.gistStatus = GistPrompt.clip(source).wasCut ? "Summary of the first part of the text." : nil
+                } catch {
+                    guard let self, self.gistFor == source, !Task.isCancelled else { return }
+                    self.gistFor = ""       // let the next click try again
+                    self.gistStatus = error.localizedDescription
+                }
+                self?.renderGist()
+            }
+        }
+        renderGist()
+    }
+
+    private func hideGist() {
+        gistTask?.cancel()
+        gistTask = nil
+        if gistFor != "", gistBullets.isEmpty { gistFor = "" }     // an unfinished summary is dropped
+        gistCard?.isHidden = true
+    }
+
+    @objc private func gistQuizAction() {
+        if !gistQuestions.isEmpty {
+            gistAnswersShown.toggle()
+            renderGist()
+            return
+        }
+        guard !gistBullets.isEmpty else { return }
+        gistStatus = "Writing questions on this Mac\u{2026}"
+        renderGist()
+        let source = text
+        gistTask = Task { @MainActor [weak self] in
+            do {
+                let questions = try await Gist.quiz(source)
+                guard let self, self.gistFor == source, !Task.isCancelled else { return }
+                self.gistQuestions = questions
+                self.gistAnswersShown = false
+                self.gistStatus = nil
+            } catch {
+                guard let self, self.gistFor == source, !Task.isCancelled else { return }
+                self.gistStatus = error.localizedDescription
+            }
+            self?.renderGist()
+        }
+    }
+
+    /// Draws the card's text and button labels from the current gist state and palette.
+    private func renderGist() {
+        guard let gistText else { return }
+        let heading = ReaderTheme.font(15, "SemiBold", system: .semibold)
+        let body = ReaderTheme.font(16, "Medium", system: .medium)
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = 3
+        para.paragraphSpacing = 6
+        let out = NSMutableAttributedString()
+        func add(_ string: String, font: NSFont, color: NSColor) {
+            out.append(NSAttributedString(string: string + "\n", attributes: [
+                .font: font, .foregroundColor: color, .paragraphStyle: para]))
+        }
+        add("Gist", font: heading, color: palette.accent)
+        for b in gistBullets { add("\u{2022}  " + b, font: body, color: palette.spoken) }
+        if !gistQuestions.isEmpty {
+            add("Quiz", font: heading, color: palette.accent)
+            for (i, q) in gistQuestions.enumerated() {
+                add("\(i + 1). " + q.question, font: body, color: palette.spoken)
+                if gistAnswersShown, !q.answer.isEmpty { add("    " + q.answer, font: body, color: palette.upcoming) }
+            }
+        }
+        if let gistStatus { add(gistStatus, font: ReaderTheme.font(13, "Regular", system: .regular), color: palette.upcoming) }
+        gistText.textStorage?.setAttributedString(out)
+
+        func label(_ t: String) -> NSAttributedString {
+            NSAttributedString(string: t, attributes: [
+                .font: ReaderTheme.font(12, "SemiBold", system: .semibold), .foregroundColor: palette.accent])
+        }
+        gistQuizButton.attributedTitle = label(gistQuestions.isEmpty ? "Quiz me" : gistAnswersShown ? "Hide answers" : "Show answers")
+        gistQuizButton.isEnabled = !gistBullets.isEmpty
+        gistQuizButton.isHidden = gistBullets.isEmpty
+        if let close = gistCard.subviews.compactMap({ $0 as? NSStackView }).first?.arrangedSubviews
+            .compactMap({ $0 as? NSButton }).first(where: { $0.identifier?.rawValue == "gistClose" }) {
+            close.attributedTitle = label("Close")
+        }
+        gistCard.layer?.backgroundColor = palette.paper.cgColor
     }
 
     /// Left edge shared by the header mark, the text and the voice chip.
