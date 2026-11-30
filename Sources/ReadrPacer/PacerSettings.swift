@@ -22,6 +22,7 @@ public enum PacerSettings {
         public static let chunkWords = "pacer.chunkWords"
         public static let chunkMotion = "pacer.chunkMotion"
         public static let showStops = "pacer.showStops"
+        public static let focusLines = "pacer.focusLines"
     }
 
     public static let defaults: [String: Any] = [
@@ -42,6 +43,7 @@ public enum PacerSettings {
         Key.chunkWords: 3.5,
         Key.chunkMotion: ChunkMotion.slide.rawValue,
         Key.showStops: true,
+        Key.focusLines: 1,
     ]
 
     public static let palette = ["#F5A524", "#4EA8FF", "#3DD68C", "#FF6B81", "#A78BFA"]
@@ -61,7 +63,12 @@ public enum PacerSettings {
         public var markSize: CGFloat
         public var chunkMotion: ChunkMotion
         public var showStops: Bool
+        /// Spotlight: lines left undimmed, 1, 3 or 5 (the current line plus 1 or 2 each side).
+        public var focusLines: Int = 1
     }
+
+    /// Snaps any stored value to 1, 3 or 5.
+    public static func clampFocusLines(_ n: Int) -> Int { n >= 5 ? 5 : n >= 3 ? 3 : 1 }
 
     public static func snapshot(_ store: UserDefaults = .standard) -> Snapshot {
         register(in: store)
@@ -83,7 +90,8 @@ public enum PacerSettings {
             mark: PacerMark(rawValue: store.string(forKey: Key.mark) ?? "") ?? .underline,
             markSize: CGFloat(store.double(forKey: Key.markSize)),
             chunkMotion: ChunkMotion(rawValue: store.string(forKey: Key.chunkMotion) ?? "") ?? .slide,
-            showStops: store.bool(forKey: Key.showStops)
+            showStops: store.bool(forKey: Key.showStops),
+            focusLines: clampFocusLines(store.integer(forKey: Key.focusLines))
         )
     }
 }

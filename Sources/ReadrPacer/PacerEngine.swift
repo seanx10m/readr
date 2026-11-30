@@ -171,6 +171,8 @@ public struct PacerEngine {
     private var vx: CGFloat
     private var vAcc: CGFloat = 0
     private var reachedEnd = false
+    /// False after a step, until the hand moves right, so a step onto a line's end never arms a line return.
+    private var returnArmed = true
     /// Travel past the line's right edge since the guide got there, in guide points.
     private var overshoot: CGFloat = 0
     /// False right after a push wraps, until the hand lifts or moves left, so one long
@@ -238,18 +240,11 @@ public struct PacerEngine {
         switch tuning.style {
         case .chunk:
             let stops = stops(on: lock)
-            stop = stops.count - 1
-            for i in 0..<(stops.count - 1) where drawX < (stops[i].upperBound + stops[i + 1].lowerBound) / 2 {
-                stop = i; break
-            }
+            stop = Self.unitIndex(of: drawX, in: stops)
             x = stops[stop].lowerBound
             w = stops[stop].upperBound - stops[stop].lowerBound
         case .word:
-            var k = c.words.count - 1
-            for i in 0..<(c.words.count - 1) {
-                let a = c.words[i], next = c.words[i + 1]
-                if drawX < (a.upperBound + next.lowerBound) / 2 { k = i; break }
-            }
+            let k = Self.unitIndex(of: drawX, in: c.words)
             x = c.words[k].lowerBound
             w = c.words[k].upperBound - c.words[k].lowerBound
         case .finger:
@@ -259,9 +254,98 @@ public struct PacerEngine {
         return Underline(x: x, y: c.bottom + max(1, c.height * 0.08), width: w, lineIndex: lock, stop: stop)
     }
 
+    /// Which of the left-to-right `units` (stops or words) the point `x` is at: the one
+    /// whose side of the gap midpoint it falls on.
+    static func unitIndex(of x: CGFloat, in units: [ClosedRange<CGFloat>]) -> Int {
+        for i in 0..<(units.count - 1) where x < (units[i].upperBound + units[i + 1].lowerBound) / 2 { return i }
+        return units.count - 1
+    }
+
+    // MARK: - Step back / forward
+
+    /// Moves the guide one unit back (`forward: false`) or ahead: one stop in Chunk jump, one
+    /// word in Word by word, about one word-width in Smoothly. At the start of a line, back
+    /// goes to the end of the line above; at the end, forward goes to the start of the line
+    /// below. Returns false when there is nowhere to go (the first or last line we know of).
+    /// Nothing else moves: the next hand motion continues from the new spot.
+    @discardableResult
+    public mutating func step(forward: Bool) -> Bool {
+        let before = lock
+        let c = lines[lock]
+        var target: CGFloat
+        switch tuning.style {
+        case .chunk, .word:
+            let units = tuning.style == .chunk ? stops(on: lock) : c.words
+            let k = Self.unitIndex(of: drawX, in: units) + (forward ? 1 : -1)
+            if units.indices.contains(k) {
+                target = (units[k].lowerBound + units[k].upperBound) / 2
+            } else {
+                guard let n = neighbor(of: lock, below: forward) else { return false }
+                lock = n
+                let u = tuning.style == .chunk ? stops(on: n) : lines[n].words
+                let edge = forward ? u[0] : u[u.count - 1]
+                target = (edge.lowerBound + edge.upperBound) / 2
+            }
+        case .finger:
+            let size = max(c.height, c.width / CGFloat(max(1, c.words.count)))
+            if forward {
+                if drawX >= c.x1 - 1 {
+                    guard let n = neighbor(of: lock, below: true) else { return false }
+                    lock = n; target = lines[n].x0
+                } else {
+                    target = min(c.x1, drawX + size)
+                }
+            } else if drawX <= c.x0 + 1 {
+                guard let n = neighbor(of: lock, below: false) else { return false }
+                lock = n; target = lines[n].x1
+            } else {
+                target = max(c.x0, drawX - size)
+            }
+        }
+        let d = lines[lock]
+        target = min(max(target, d.x0), d.x1)
+        vx = target; drawX = target
+        euro.reset(Double(target))
+        vAcc = 0; overshoot = 0; flicks = []; reachedEnd = false
+        // The reader is re-reading: reaching the end again must not arm a line return until
+        // the hand moves right on its own.
+        returnArmed = false
+        pushArmed = true
+        if lock != before { graceUntil = lastT + 0.3 }
+        return true
+    }
+
+    // MARK: - Line focus
+
+    /// The global rect Spotlight leaves undimmed: the current line plus `extra` lines on
+    /// each side. Real neighbor lines are used where known; past the last known one the
+    /// window grows by whole line pitches. The x-extent is the union of the lines in it.
+    public func focusRect(extra: Int) -> CGRect {
+        let c = lines[lock]
+        var top = c.top, bottom = c.bottom, x0 = c.x0, x1 = c.x1
+        let pitch = lineHeight
+        for below in [false, true] {
+            var i = lock, known = true, edge = below ? c.bottom : c.top
+            for _ in 0..<max(0, extra) {
+                if known, let n = neighbor(of: i, below: below) {
+                    i = n
+                    let l = lines[n]
+                    edge = below ? l.bottom : l.top
+                    x0 = min(x0, l.x0); x1 = max(x1, l.x1)
+                } else {
+                    known = false
+                    edge += below ? pitch : -pitch
+                }
+            }
+            if below { bottom = max(bottom, edge) } else { top = min(top, edge) }
+        }
+        return CGRect(x: x0, y: top, width: x1 - x0, height: bottom - top)
+    }
+
     @discardableResult
     public mutating func move(dx: CGFloat, dy: CGFloat, time t: TimeInterval) -> Underline {
         if t - lastT > 0.15 || dx < 0 { pushArmed = true }
+        if dx > 0 { returnArmed = true }
         let dtMs = min(max((t - lastT) * 1000, 1), 50)
         lastT = t
         let before = lock
@@ -295,7 +379,7 @@ public struct PacerEngine {
         if tuning.autoLineReturn {
             let last = c.words[c.words.count - 1]
             if vx >= (last.lowerBound + last.upperBound) / 2 {
-                reachedEnd = true
+                if returnArmed { reachedEnd = true }
             } else if reachedEnd, dx < 0, vx <= c.x0 + c.width * 0.3, let n = neighbor(of: lock, below: true) {
                 lock = n; reachedEnd = false; vAcc = 0; graceUntil = t + 0.7
                 c = lines[lock]; vx = min(max(vx, c.x0), c.x1)

@@ -35,6 +35,11 @@ final class PacerController {
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var retryTimer: Timer?
+    /// Step keys (Left and Right arrow) are swallowed by a second, active tap that exists only
+    /// while the guide is up, so no key is ever taken from the user otherwise.
+    private var stepTap: CFMachPort?
+    private var stepSource: CFRunLoopSource?
+    private var swallowedKeys: Set<Int64> = []
 
     private let renderer = UnderlineRenderer()
     private var drawnLine = -1
@@ -91,6 +96,72 @@ final class PacerController {
         CFRunLoopAddSource(CFRunLoopGetMain(), tapSource, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
         return true
+    }
+
+    // MARK: - Step keys
+
+    static let leftArrow: Int64 = 123, rightArrow: Int64 = 124
+
+    /// True for a bare arrow key, or an arrow with only the hold key's own modifiers (the
+    /// hold key is down while the guide is up, so Option+Left must still count).
+    static func isStepKey(code: Int64, flags: CGEventFlags, holdKey: HoldKey) -> Bool {
+        guard code == leftArrow || code == rightArrow else { return false }
+        let mods = flags.intersection([.maskAlternate, .maskControl, .maskCommand, .maskShift])
+        return mods.isEmpty || mods == holdKey.flags
+    }
+
+    private func installStepTap() {
+        guard stepTap == nil else { return }
+        let mask = CGEventMask(1 << CGEventMask(CGEventType.keyDown.rawValue)) | CGEventMask(1 << CGEventMask(CGEventType.keyUp.rawValue))
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                           options: .defaultTap, eventsOfInterest: mask,
+                                           callback: { _, type, event, info in
+                                               guard let info else { return Unmanaged.passUnretained(event) }
+                                               let c = Unmanaged<PacerController>.fromOpaque(info).takeUnretainedValue()
+                                               let swallow = MainActor.assumeIsolated { c.handleStepKey(type, event) }
+                                               return swallow ? nil : Unmanaged.passUnretained(event)
+                                           }, userInfo: me) else { return }
+        stepTap = port
+        stepSource = CFMachPortCreateRunLoopSource(nil, port, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), stepSource, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+    }
+
+    private func removeStepTap() {
+        if let stepTap { CGEvent.tapEnable(tap: stepTap, enable: false) }
+        if let stepSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), stepSource, .commonModes) }
+        stepTap = nil; stepSource = nil
+        swallowedKeys = []
+    }
+
+    /// True to swallow the event. Only while the guide is up.
+    private func handleStepKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            if let stepTap { CGEvent.tapEnable(tap: stepTap, enable: true) }
+            return false
+        case .keyDown:
+            let code = event.getIntegerValueField(.keyboardEventKeycode)
+            guard phase == .active, engine != nil,
+                  Self.isStepKey(code: code, flags: event.flags, holdKey: settings.holdKey) else { return false }
+            swallowedKeys.insert(code)
+            stepGuide(forward: code == Self.rightArrow)
+            return true
+        case .keyUp:
+            // Finish a press we swallowed, even if the guide went down in between.
+            return swallowedKeys.remove(event.getIntegerValueField(.keyboardEventKeycode)) != nil
+        default:
+            return false
+        }
+    }
+
+    private func stepGuide(forward: Bool) {
+        guard phase == .active, engine != nil else { return }
+        let before = engine!.lock
+        guard engine!.step(forward: forward) else { return }
+        draw(stepped: true)
+        if engine!.lock != before, engine!.isAtTextEdge { rescan() }
     }
 
     // MARK: - Input
@@ -209,6 +280,7 @@ final class PacerController {
             }
             self.engine = e
             self.phase = .active
+            self.installStepTap()
             let wait = Int((CACurrentMediaTime() - armedAt) * 1000)
             DebugLog.write("pacer", "active, \(lines.count) lines, read took \(wait) ms, pointer \(BackgroundCursor.isVisible ? "VISIBLE" : "hidden")")
             self.drawnLine = -1
@@ -228,6 +300,7 @@ final class PacerController {
         }
         phase = .idle
         engine = nil
+        removeStepTap()
         renderer.hide()
     }
 
@@ -351,13 +424,13 @@ final class PacerController {
 
     // MARK: - Drawing
 
-    private func draw(appearing: Bool = false) {
+    private func draw(appearing: Bool = false, stepped: Bool = false) {
         guard let engine else { return }
         let u = engine.underline
         let lineChanged = u.lineIndex != drawnLine
         let jumped = lineChanged || u.stop != drawnStop
         let c = engine.currentLine
-        var glide: TimeInterval? = (appearing || !lineChanged) ? nil : 0.07
+        var glide: TimeInterval? = (appearing || !(lineChanged || stepped)) ? nil : 0.07
         var pop = false, hop = false
         if settings.tuning.style == .chunk, jumped, !appearing {
             switch settings.chunkMotion {
@@ -369,7 +442,10 @@ final class PacerController {
         renderer.show(x: u.x, y: u.y, width: u.width, weight: settings.weight, colorHex: settings.colorHex,
                       glide: glide, pop: pop, hop: hop,
                       stops: settings.showStops ? engine.stopRects : [],
-                      line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height), guide: settings.guide, mark: settings.mark,
+                      line: CGRect(x: c.x0, y: c.top, width: c.x1 - c.x0, height: c.height),
+                      focus: settings.guide == .spotlight && settings.focusLines > 1
+                          ? engine.focusRect(extra: settings.focusLines / 2) : nil,
+                      guide: settings.guide, mark: settings.mark,
                       markSize: settings.markSize)
         drawnLine = u.lineIndex
         drawnStop = u.stop
